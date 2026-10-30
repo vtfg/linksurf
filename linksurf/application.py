@@ -24,7 +24,8 @@ from linksurf.components.storage import Storage
 from linksurf.events.bus import EventBus
 from linksurf.events.listeners import Listener, BetterStackListener
 from linksurf.events.listeners import LoggingListener
-from linksurf.extensions import Extension, VisualizationExtension
+from linksurf.extensions.base import Extension
+from linksurf.extensions.visualization import VisualizationExtension
 from linksurf.logger import Logger
 from linksurf.services import Services
 from linksurf.services.lock import LockAcquisitionError
