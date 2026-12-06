@@ -51,7 +51,11 @@ class S3BlobStorage(BlobStorage):
             await client.head_bucket(Bucket=self.bucket)
         except ClientError as e:
             if e.response["Error"]["Code"] == "404":
-                await client.create_bucket(Bucket=self.bucket)
+                try:
+                    await client.create_bucket(Bucket=self.bucket)
+                except ClientError as e:
+                    if e.response["Error"]["Code"] != "BucketAlreadyOwnedByYou":
+                        raise
             else:
                 raise
 
