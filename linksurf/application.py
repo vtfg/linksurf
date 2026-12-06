@@ -182,8 +182,15 @@ class Linksurf:
 
         Logger().info("extensions.start", extensions=[type(extension).__name__ for extension in self.extensions])
 
-        for extension in self.extensions:
-            await extension.on_start()
+        try:
+            for extension in self.extensions:
+                await extension.on_start()
+        except Exception:
+            Logger().exception("extension.error", error="Extension startup failed.")
+
+            await self.shutdown()
+
+            return
 
         try:
             await self.worker.on_start()
@@ -203,8 +210,15 @@ class Linksurf:
 
             return
 
-        for component in self.components:
-            await component.on_start(self.settings, self.services)
+        try:
+            for component in self.components:
+                await component.on_start(self.settings, self.services)
+        except Exception:
+            Logger().exception("component.error", error="Component startup failed.")
+
+            await self.shutdown()
+
+            return
 
         await self.seed(seed.urls)
 
@@ -258,14 +272,6 @@ class Linksurf:
 
             self._coordination_task = None
 
-        for extension in self.extensions:
-            try:
-                await extension.on_stop()
-            except:
-                Logger().exception("extension.error", error="Extension stop failed.")
-            else:
-                Logger().info("extension.stop", extension=type(extension).__name__)
-
         for component in self.components:
             try:
                 await component.on_stop()
@@ -289,6 +295,14 @@ class Linksurf:
 
         if self.services.ready:
             await self.services.disconnect()
+
+        for extension in self.extensions:
+            try:
+                await extension.on_stop()
+            except:
+                Logger().exception("extension.error", error="Extension stop failed.")
+            else:
+                Logger().info("extension.stop", extension=type(extension).__name__)
 
         Logger().info("application.stop")
 
