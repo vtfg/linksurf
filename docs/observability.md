@@ -33,6 +33,12 @@ the adaptive rate interval and include errors and cancellations in the denominat
 Exact HTTP status codes and executor results require workers running the new instrumentation;
 existing component and HTTP duration history remains available.
 
+Dashboard colors are consistent across component and executor results: success is
+green, errors red, rejected results orange, duplicates purple and cancellations gray.
+Crawl outcomes use the same colors, with skipped crawls orange and redirects blue.
+HTTP 2xx responses are green, 1xx/3xx blue, 4xx orange and 5xx red. Ready workers
+are green and draining workers orange; health indicators turn red at zero.
+
 `observe()` updates the in-process registry and restores task-local
 outcome context on completion, exception or cancellation. Observation performs no
 network I/O. Scraping an endpoint reads the same cumulative registry each time.
