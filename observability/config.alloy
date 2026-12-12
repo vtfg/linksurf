@@ -110,6 +110,12 @@ loki.process "workers" {
     action = "drop"
     drop_counter_reason = "non_error"
   }
+  // Drilldown also runs logfmt on JSON logs. Escape '=' so traceback source
+  // code cannot become logfmt fields; JSON decoding restores the original text.
+  stage.replace {
+    expression = "(=)"
+    replace = "\\u003d"
+  }
   forward_to = [loki.write.cloud.receiver]
 }
 loki.write "cloud" {

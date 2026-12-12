@@ -43,6 +43,12 @@ collection covers container workers; the host application's logs stay in its ter
 Logs Drilldown groups container records under the `linksurf` service.
 Local metrics and error logs retain seven days.
 
+Alloy encodes `=` as the JSON escape `\u003d` before sending logs to Loki. This
+prevents Drilldown's additional logfmt parser from treating traceback source code
+as application fields. JSON decoding restores the original text, including URLs
+and full exceptions. Keep **Extract fields from logs** enabled to browse JSON fields.
+Clear filters previously added from bogus fields such as `follow_redirects`.
+
 Verify ingestion, optionally specifying the expected worker count:
 
 ```sh
