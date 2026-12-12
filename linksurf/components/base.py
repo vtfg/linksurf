@@ -179,7 +179,19 @@ class Component:
             await EventBus().emit(
                 RuleStartEvent(correlation_id=correlation_id, url=url, component=component_name, rule=rule_name))
 
-            response = await rule.execute(payload)
+            outcome = Outcome.ERROR
+
+            try:
+                response = await rule.execute(payload)
+
+                if response.error is None:
+                    outcome = Outcome.SUCCESS if response.data else Outcome.REJECTED
+            except asyncio.CancelledError:
+                outcome = Outcome.CANCELLED
+
+                raise
+            finally:
+                metrics.executor_results.labels(component_name, "rule", rule_name, outcome).inc()
 
             if response.error is not None:
                 await EventBus().emit(
@@ -296,7 +308,19 @@ class Component:
             await EventBus().emit(MiddlewareStartEvent(correlation_id=correlation_id, url=url, component=component_name,
                                                        middleware=middleware_name))
 
-            response = await middleware.execute(payload)
+            outcome = Outcome.ERROR
+
+            try:
+                response = await middleware.execute(payload)
+
+                if response.error is None:
+                    outcome = Outcome.SUCCESS
+            except asyncio.CancelledError:
+                outcome = Outcome.CANCELLED
+
+                raise
+            finally:
+                metrics.executor_results.labels(component_name, "middleware", middleware_name, outcome).inc()
 
             if response.error is not None:
                 await EventBus().emit(
@@ -342,7 +366,19 @@ class Component:
             await EventBus().emit(
                 FilterStartEvent(correlation_id=correlation_id, url=url, component=component_name, filter=filter_name))
 
-            response = await filter.execute(payload)
+            outcome = Outcome.ERROR
+
+            try:
+                response = await filter.execute(payload)
+
+                if response.error is None:
+                    outcome = Outcome.SUCCESS if response.data else Outcome.REJECTED
+            except asyncio.CancelledError:
+                outcome = Outcome.CANCELLED
+
+                raise
+            finally:
+                metrics.executor_results.labels(component_name, "filter", filter_name, outcome).inc()
 
             if response.error is not None:
                 await EventBus().emit(

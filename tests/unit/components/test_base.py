@@ -15,6 +15,61 @@ from tests.fakes.executors import FakeRule, FakeDeduplicator, FakeMiddleware, Fa
 # TODO: Add tests for the _save_execution function
 
 class TestBaseComponent:
+    @pytest.mark.parametrize("kind,attribute,method,executor_type,response_type", [
+        ("rule", "rules", "rule", FakeRule, RuleResponse),
+        ("middleware", "middlewares", "enrich", FakeMiddleware, MiddlewareResponse),
+        ("filter", "filters", "filter", FakeFilter, FilterResponse),
+    ])
+    @pytest.mark.parametrize("result", ["success", "rejected", "returned_error", "raised_error", "cancelled"])
+    async def test_records_executor_result_once(
+            self, metrics, listener, kind, attribute, method, executor_type, response_type, result,
+    ):
+        class FakeComponent(Component):
+            pass
+
+        component = FakeComponent(FakeBroker())
+        executor = executor_type()
+        setattr(component, attribute, [executor])
+        payload = Payload(URL("https://example.com"))
+        error = Error("Failed") if result == "returned_error" else None
+        data = payload if kind == "middleware" else result != "rejected"
+        response = response_type(data, error)
+
+        if result in {"raised_error", "cancelled"}:
+            failure = asyncio.CancelledError() if result == "cancelled" else ValueError("Failed")
+            executor.mock(failure)
+
+            with pytest.raises(type(failure)) as caught:
+                await getattr(component, method)(payload)
+
+            assert caught.value is failure
+        else:
+            executor.mock(response)
+            actual = await getattr(component, method)(payload)
+
+            if kind == "middleware":
+                assert actual is error
+            else:
+                assert actual == (data if error is None else None, error)
+
+        outcome = "success"
+
+        if result in {"returned_error", "raised_error"}:
+            outcome = "error"
+        elif result == "cancelled":
+            outcome = "cancelled"
+        elif result == "rejected" and kind != "middleware":
+            outcome = "rejected"
+
+        labels = {
+            "component": "FakeComponent",
+            "kind": kind,
+            "executor": executor_type.__name__,
+            "outcome": outcome,
+        }
+        assert metrics.registry.get_sample_value("linksurf_executor_results_total", labels) == 1
+        assert executor.executions == [payload]
+
     def test_initializes_with_default_elements(self):
         class FakeComponent(Component):
             pass

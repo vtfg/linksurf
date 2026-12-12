@@ -1,5 +1,6 @@
 import asyncio
 import time
+from contextlib import nullcontext
 from urllib.parse import urlsplit
 
 from httpx import AsyncClient
@@ -175,9 +176,15 @@ class HTTPXFetcher(Fetcher):
         try:
             component = request.metadata.component
             status_class = "none"
+            status_code = "none"
             error_category = "error"
 
-            with metrics.http_duration.labels(component).time():
+            timer = nullcontext()
+
+            if request.metadata.observe:
+                timer = metrics.http_duration.labels(component).time()
+
+            with timer:
                 try:
                     response = await self._client.request(
                         method=request.method,
@@ -192,11 +199,14 @@ class HTTPXFetcher(Fetcher):
                     raise
                 else:
                     status_class = f"{response.status_code // 100}xx"
+                    status_code = str(response.status_code)
                     error_category = "none"
 
-                    metrics.download_bytes.labels(component).inc(len(response.content))
+                    if request.metadata.observe:
+                        metrics.download_bytes.labels(component).inc(len(response.content))
                 finally:
-                    metrics.http_requests.labels(component, status_class, error_category).inc()
+                    if request.metadata.observe:
+                        metrics.http_requests.labels(component, status_class, error_category, status_code).inc()
         except Exception as e:
             duration_ms = (time.perf_counter() - start_time) * 1000
 

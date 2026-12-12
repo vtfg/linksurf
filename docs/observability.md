@@ -9,8 +9,13 @@ HTTP/queue and collector dashboards.
 
 - Component attempts: total executions by outcome, duration histograms
   and in-flight gauges.
-- HTTP: fetches by final status class/error category, total fetch duration and final response bytes.
+- Rules, middlewares and filters: results by component, executor class, kind and outcome.
+  Rules and filters return `success` when passed and `rejected` when false. Middleware
+  completions use `success`; returned errors and raised exceptions use `error`, and
+  interrupted executions use `cancelled`. Executors skipped by an earlier result are not counted.
+- HTTP: fetches by final status code, status class and error category, total fetch duration and final response bytes.
   Followed redirects count as one fetch; transport failures use `error` and cancellations use `cancelled`.
+  IPinfo lookups opt out of HTTP metrics, including request durations and response bytes.
 - Scheduling: local queue depth, wait duration and active domains.
 - Workers: readiness, draining state, owned buckets, event-loop lag and process metrics.
 - Crawls: terminal completion counts, independent from individual component attempts.

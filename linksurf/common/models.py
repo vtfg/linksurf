@@ -86,6 +86,7 @@ class HTTPRequestSummary:
 class HTTPRequestMetadata:
     correlation_id: str
     component: str
+    observe: bool = True
 
 
 @dataclass()

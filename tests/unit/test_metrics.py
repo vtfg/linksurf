@@ -67,4 +67,4 @@ async def test_concurrent_component_outcomes_are_isolated(metrics):
         assert metrics.registry.get_sample_value('linksurf_component_executions_total', labels) == 1
 
     assert obs.current_observation() is None
-    assert 'linksurf_executor_' not in generate_latest(metrics.registry).decode()
+    assert 'linksurf_executor_results_total{' not in generate_latest(metrics.registry).decode()

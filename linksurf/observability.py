@@ -59,10 +59,17 @@ class Metrics:
             registry=self.registry,
         )
 
+        self.executor_results = Counter(
+            "linksurf_executor_results_total",
+            "Rule, middleware and filter results",
+            ("component", "kind", "executor", "outcome"),
+            registry=self.registry,
+        )
+
         self.http_requests = Counter(
             "linksurf_http_requests_total",
             "Outbound requests",
-            ("component", "status_class", "error_category"),
+            ("component", "status_class", "error_category", "status_code"),
             registry=self.registry,
         )
 
