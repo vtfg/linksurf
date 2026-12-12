@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum, StrEnum
 from typing import Any
@@ -315,12 +315,10 @@ class Crawl:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Crawl:
         response = data.get("response")
-        execution_fields = {item.name for item in fields(ComponentExecution)}
 
         return cls(
             id=data["id"],
-            components=[ComponentExecution(**{key: value for key, value in component.items()
-                                              if key in execution_fields}) for component in data["components"]],
+            components=[ComponentExecution(**component) for component in data["components"]],
             status=CrawlStatus(data.get("status", CrawlStatus.PENDING.value)),
             request=HTTPRequestSummary(**data["request"]) if data.get("request") else None,
             response=HTTPResponseSummary(
