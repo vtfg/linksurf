@@ -25,7 +25,7 @@ from linksurf.events.bus import EventBus
 from linksurf.events.listeners import Listener, BetterStackListener
 from linksurf.events.listeners import LoggingListener
 from linksurf.extensions.base import Extension
-from linksurf.extensions.visualization import VisualizationExtension
+from linksurf.extensions.metrics import MetricsExtension
 from linksurf.logger import Logger
 from linksurf.services import Services
 from linksurf.services.lock import LockAcquisitionError
@@ -116,7 +116,7 @@ class Linksurf:
             )
         ]
         self.extensions: list[Extension] = [
-            VisualizationExtension(self, self.settings, self.services),
+            MetricsExtension(self, self.settings, self.services),
         ]
 
         self.worker = Worker(
