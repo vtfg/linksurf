@@ -1,0 +1,242 @@
+{
+  "uid": "linksurf-components",
+  "title": "Linksurf \u00b7 Components",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "linksurf"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Completed attempts / second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component,outcome) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m]))",
+          "refId": "A",
+          "legendFormat": "{{component}} \u00b7 {{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Error fraction",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",outcome=\"error\"}[5m])) / sum by (component) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m]))",
+          "refId": "A",
+          "legendFormat": "{{component}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Mean duration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component) (rate(linksurf_component_executions_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m])) / sum by (component) (rate(linksurf_component_executions_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m]))",
+          "refId": "A",
+          "legendFormat": "{{component}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "p95 duration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le,component) (rate(linksurf_component_executions_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m])))",
+          "refId": "A",
+          "legendFormat": "{{component}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "In flight",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component) (linksurf_component_in_flight{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"})",
+          "refId": "A",
+          "legendFormat": "{{component}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "title": "Seconds since last completion",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "time() - max by (component) (linksurf_component_executions_last_completed_timestamp_seconds{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"})",
+          "refId": "A",
+          "legendFormat": "{{component}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "metrics",
+        "type": "datasource",
+        "query": "prometheus"
+      },
+      {
+        "name": "logs",
+        "type": "datasource",
+        "query": "loki"
+      },
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$metrics"
+        },
+        "query": "label_values(up{job=\"linksurf\"}, environment)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "component",
+        "label": "Component",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$metrics"
+        },
+        "query": "label_values(linksurf_component_executions_total, component)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "Logs",
+      "type": "link",
+      "url": "/explore?left=%7B%22datasource%22%3A%22${logs:raw}%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22%7Bjob%3D%5C%22linksurf%5C%22%7D%20%7C%20json%22%7D%5D%7D",
+      "targetBlank": true
+    }
+  ]
+}

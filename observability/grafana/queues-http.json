@@ -1,0 +1,242 @@
+{
+  "uid": "linksurf-queues-http",
+  "title": "Linksurf \u00b7 HTTP and queues",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "linksurf"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Outbound requests / second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component,status_class,error_category) (rate(linksurf_http_requests_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m]))",
+          "refId": "A",
+          "legendFormat": "{{component}} \u00b7 {{status_class}} \u00b7 {{error_category}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Downloaded bytes / second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component) (rate(linksurf_download_bytes_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m]))",
+          "refId": "A",
+          "legendFormat": "{{component}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "HTTP p95 duration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le,component) (rate(linksurf_http_requests_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m])))",
+          "refId": "A",
+          "legendFormat": "{{component}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Local queued items",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(linksurf_queue_items{job=\"linksurf\",environment=~\"$environment\"})",
+          "refId": "A",
+          "legendFormat": "Local queued items"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "Local queue p95 wait",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(linksurf_queue_items_wait_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\"}[5m])))",
+          "refId": "A",
+          "legendFormat": "Local queue p95 wait"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "title": "Active domains",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(linksurf_active_domains{job=\"linksurf\",environment=~\"$environment\"})",
+          "refId": "A",
+          "legendFormat": "Active domains"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "metrics",
+        "type": "datasource",
+        "query": "prometheus"
+      },
+      {
+        "name": "logs",
+        "type": "datasource",
+        "query": "loki"
+      },
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$metrics"
+        },
+        "query": "label_values(up{job=\"linksurf\"}, environment)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "component",
+        "label": "Component",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$metrics"
+        },
+        "query": "label_values(linksurf_component_executions_total, component)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "Logs",
+      "type": "link",
+      "url": "/explore?left=%7B%22datasource%22%3A%22${logs:raw}%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22%7Bjob%3D%5C%22linksurf%5C%22%7D%20%7C%20json%22%7D%5D%7D",
+      "targetBlank": true
+    }
+  ]
+}

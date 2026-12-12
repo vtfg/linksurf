@@ -1,0 +1,123 @@
+// Pinned and validated with grafana/alloy:v1.11.3. Credentials live only here.
+logging {
+  level = "warn"
+  format = "json"
+}
+
+discovery.docker "workers" {
+  host = "unix:///var/run/docker.sock"
+  refresh_interval = "15s"
+  port = 9100
+  filter {
+    name = "label"
+    values = ["com.docker.compose.project=" + sys.env("COMPOSE_PROJECT_NAME"), "linksurf.observability=worker"]
+  }
+}
+
+discovery.relabel "metrics" {
+  targets = discovery.docker.workers.targets
+  rule {
+    source_labels = ["__meta_docker_port_private"]
+    regex = "9100"
+    action = "keep"
+  }
+  rule {
+    target_label = "job"
+    replacement = "linksurf"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex = "/(.*)"
+    target_label = "instance"
+    replacement = "$1"
+  }
+  rule {
+    target_label = "environment"
+    replacement = sys.env("LINKSURF_ENVIRONMENT")
+  }
+}
+
+prometheus.scrape "workers" {
+  targets = discovery.relabel.metrics.output
+  scrape_interval = "10s"
+  forward_to = [prometheus.remote_write.cloud.receiver]
+}
+
+prometheus.exporter.self "alloy" {}
+prometheus.scrape "alloy" {
+  targets = prometheus.exporter.self.alloy.targets
+  job_name = "linksurf-alloy"
+  scrape_interval = "10s"
+  forward_to = [prometheus.relabel.collector.receiver]
+}
+prometheus.relabel "collector" {
+  forward_to = [prometheus.remote_write.cloud.receiver]
+  rule {
+    target_label = "environment"
+    replacement = sys.env("LINKSURF_ENVIRONMENT")
+  }
+}
+prometheus.remote_write "cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_METRICS_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_METRICS_USER")
+      password = sys.env("GRAFANA_API_TOKEN")
+    }
+    queue_config {
+      capacity = 10000
+      max_shards = 4
+    }
+  }
+  wal {
+    min_keepalive_time = "5m"
+    max_keepalive_time = "8h"
+  }
+}
+
+discovery.relabel "logs" {
+  targets = discovery.docker.workers.targets
+  rule {
+    target_label = "job"
+    replacement = "linksurf"
+  }
+  rule {
+    target_label = "environment"
+    replacement = sys.env("LINKSURF_ENVIRONMENT")
+  }
+  rule {
+    target_label = "service_name"
+    replacement = "linksurf"
+  }
+  // Worker and URL values stay in the log line, not Loki stream labels.
+}
+loki.source.docker "workers" {
+  host = "unix:///var/run/docker.sock"
+  targets = discovery.relabel.logs.output
+  forward_to = [loki.process.workers.receiver]
+}
+loki.process "workers" {
+  stage.json {
+    expressions = { level = "level" }
+  }
+  stage.labels {
+    values = { level = "" }
+  }
+  // Terminal output includes every event. Only errors are sent to Loki;
+  // Python stacktraces are included in the structured error record.
+  stage.match {
+    selector = "{level!=\"error\"}"
+    action = "drop"
+    drop_counter_reason = "non_error"
+  }
+  forward_to = [loki.write.cloud.receiver]
+}
+loki.write "cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_LOGS_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_LOGS_USER")
+      password = sys.env("GRAFANA_API_TOKEN")
+    }
+  }
+}
