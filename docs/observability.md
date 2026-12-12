@@ -1,0 +1,47 @@
+# Metrics and error logs
+
+Workers expose cumulative Prometheus metrics through `MetricsExtension` on port 9100.
+Alloy discovers each labeled worker, scrapes it every 10 seconds and forwards samples
+to Prometheus or Grafana Cloud. Grafana provides fleet, component,
+HTTP/queue and collector dashboards.
+
+## Measurements
+
+- Component attempts: total executions by outcome, duration histograms
+  and in-flight gauges.
+- HTTP: fetches by final status class/error category, total fetch duration and final response bytes.
+  Followed redirects count as one fetch; transport failures use `error` and cancellations use `cancelled`.
+- Scheduling: local queue depth, wait duration and active domains.
+- Workers: readiness, draining state, owned buckets, event-loop lag and process metrics.
+- Crawls: terminal completion counts, independent from individual component attempts.
+
+Component metrics use a bounded `component` label. Outcomes are `success`, `rejected`, `duplicate`, `error`
+and `cancelled`. Errors and cancellation take precedence over normal outcomes.
+URLs, crawl IDs, correlation IDs and exception messages never become metric labels.
+
+`observe()` updates the in-process registry and restores task-local
+outcome context on completion, exception or cancellation. Observation performs no
+network I/O. Scraping an endpoint reads the same cumulative registry each time.
+
+## Logs
+
+`LoggingListener` logs every application event to the terminal when it is registered.
+Terminal output includes normal events, warnings and errors. Structured error records
+include the original exception stacktrace when one exists.
+
+The Loki collection pipeline selects only records with level `error`. Error
+selection belongs to the collector, not the listener or logger. Exception events
+include their stacktrace in that error record. Only bounded operational fields such
+as environment and level are indexed as Loki stream labels; URL and worker details
+remain in the JSON line.
+
+## Configuration and verification
+
+See [operating instructions](observability-operations.md) for Grafana Cloud and
+[self-hosted Grafana](grafana-local.md) to view workers from the main Compose stack.
+
+```sh
+poetry run pytest -q
+poetry run python scripts/validate_observability.py
+poetry run python scripts/check_observability.py
+```
