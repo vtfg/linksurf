@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 from typing import cast
 
 from linksurf.common.models import BucketModel, BucketState
-from linksurf.common.models import HTTPResponse, URL
+from linksurf.common.models import HTTPResponse
 from linksurf.common.payload import Payload
 from linksurf.logger import Logger
 from linksurf.services import Services, Cache, Database
@@ -341,13 +341,7 @@ class BackQueue:
                 return False
 
             for url in urls:
-                # fresh Payload because these URLs have never been crawled
-                payload = Payload(
-                    url=URL(url.address),
-                    priority=url.priority,
-                    correlation_id=url.correlation_id,
-                    discovered_at=url.discovered_at,
-                )
+                payload = Payload.from_dict(url.pending)
 
                 await self.put(payload)
 

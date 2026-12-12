@@ -92,7 +92,7 @@ class TestFrontier:
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is None
         assert payload.deduplicated is False
@@ -107,6 +107,8 @@ class TestFrontier:
             "on_start": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.finish": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -129,7 +131,7 @@ class TestFrontier:
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is not None
         assert error.message == "Rule failed."
@@ -146,6 +148,8 @@ class TestFrontier:
             "on_start": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.error": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.error": 1,
@@ -169,7 +173,7 @@ class TestFrontier:
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is not None
         assert error.message == "Cache lookup failed."
@@ -188,6 +192,8 @@ class TestFrontier:
             "on_start": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.error": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -212,7 +218,7 @@ class TestFrontier:
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is None
         assert payload.deduplicated is True
@@ -228,6 +234,8 @@ class TestFrontier:
             "on_start": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.finish": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -254,7 +262,7 @@ class TestFrontier:
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is not None
         assert error.message == "Cache write failed."
@@ -274,6 +282,8 @@ class TestFrontier:
             "on_start": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.error": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -301,7 +311,7 @@ class TestFrontier:
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is not None
         assert error.message == "Middleware failed."
@@ -320,6 +330,8 @@ class TestFrontier:
             "on_start": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.error": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -349,7 +361,7 @@ class TestFrontier:
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is None
         assert payload.deduplicated is True
@@ -366,6 +378,8 @@ class TestFrontier:
             "on_start": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.finish": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -398,7 +412,7 @@ class TestFrontier:
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is not None
         assert error.message == "Filter failed."
@@ -417,6 +431,8 @@ class TestFrontier:
             "on_start": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.error": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -450,7 +466,7 @@ class TestFrontier:
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is not None
         assert error.message == "Prioritizer failed."
@@ -464,6 +480,8 @@ class TestFrontier:
             "on_start": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.error": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -498,7 +516,7 @@ class TestFrontier:
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is not None
         assert error.message == "Prioritizer gave empty response."
@@ -509,6 +527,8 @@ class TestFrontier:
             "on_start": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.error": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -541,9 +561,11 @@ class TestFrontier:
         services.database.mock("register_url", None)
         services.database.mock("save_domain", None)
 
+        services.database.mock("update_crawl", None)
+
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is None
         assert payload.priority == 3
@@ -553,9 +575,12 @@ class TestFrontier:
         assert services.database.calls == {
             "on_start": 1,
             "register_url": 1,
+            "update_crawl": 1,
             "save_domain": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.finish": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -598,16 +623,20 @@ class TestFrontier:
         services.database.mock("register_url", register_url)
         services.database.mock("save_domain", save_domain)
 
+        services.database.mock("update_crawl", None)
+
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         bucket = bucketize(payload.url.domain)
 
         assert error is None
         assert payload.deduplicated is True
         assert payload.priority == priority
-        assert registered_urls == [URLModel(
+        assert len(registered_urls) == 1
+        registered = registered_urls[0]
+        assert registered == URLModel(
             address=payload.url.address,
             hash=payload.url.hash,
             domain=payload.url.domain,
@@ -615,7 +644,15 @@ class TestFrontier:
             priority=priority,
             correlation_id=payload.correlation_id,
             discovered_at=payload.discovered_at,
-        )]
+            crawls=registered.crawls, pending=registered.pending,
+        )
+        assert len(registered.crawls) == 1
+        assert registered.crawls[0].id == payload.crawl_id
+        assert registered.crawls[0].status == "pending"
+        assert registered.crawls[0].finished_at is None
+        assert registered.crawls[0].components[0].component == "Frontier"
+        restored = Payload.from_dict(registered.pending)
+        assert restored.crawl_id == payload.crawl_id
         assert saved_domains == [(payload.url.domain, bucket)]
         assert rule.executions == [payload]
         assert middleware.executions == [payload]
@@ -629,9 +666,12 @@ class TestFrontier:
         assert services.database.calls == {
             "on_start": 1,
             "register_url": 1,
+            "update_crawl": 1,
             "save_domain": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.finish": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -666,10 +706,11 @@ class TestFrontier:
         filter.mock(FilterResponse(True, None))
         prioritizer.mock(PrioritizerResponse(3, None))
         services.database.mock("register_url", exception)
+        services.database.mock("save_domain", None)
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is not None
         assert error.message == "Database write failed."
@@ -679,8 +720,11 @@ class TestFrontier:
         assert services.database.calls == {
             "on_start": 1,
             "register_url": 1,
+            "save_domain": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.error": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
@@ -718,7 +762,7 @@ class TestFrontier:
 
         await component.on_start(settings, services)
 
-        error = await component.process(payload)
+        error = await component.run(payload, component.process)
 
         assert error is not None
         assert error.message == "Database write failed."
@@ -727,10 +771,11 @@ class TestFrontier:
         assert payload.priority == 3
         assert services.database.calls == {
             "on_start": 1,
-            "register_url": 1,
             "save_domain": 1,
         }
         assert listener.calls == {
+            "component.start": 1,
+            "component.error": 1,
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,

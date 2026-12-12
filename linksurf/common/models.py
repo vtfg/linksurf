@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
 from enum import Enum, StrEnum
 from typing import Any
@@ -232,7 +232,7 @@ class ComponentExecution:
     exception: str | None = None  # exception path
     retriable: bool | None = None
     started_at: datetime | None = None  # doesn't reset on retries
-    finished_at: datetime | None = None
+    finished_at: datetime | None = None  # last component's finished_at
 
 
 class CrawlStatus(StrEnum):
@@ -309,15 +309,17 @@ class Crawl:
     redirects: list[Redirect] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))  # first component's started_at
-    finished_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))  # last component's finished_at
+    finished_at: datetime | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Crawl:
         response = data.get("response")
+        execution_fields = {item.name for item in fields(ComponentExecution)}
 
         return cls(
             id=data["id"],
-            components=[ComponentExecution(**component) for component in data["components"]],
+            components=[ComponentExecution(**{key: value for key, value in component.items()
+                                              if key in execution_fields}) for component in data["components"]],
             status=CrawlStatus(data.get("status", CrawlStatus.PENDING.value)),
             request=HTTPRequestSummary(**data["request"]) if data.get("request") else None,
             response=HTTPResponseSummary(
