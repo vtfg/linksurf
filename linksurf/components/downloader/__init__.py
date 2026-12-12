@@ -5,12 +5,10 @@ from linksurf.backqueue import BackQueue
 from linksurf.broker.base import Broker
 from linksurf.common.constants import MAX_REDIRECT_DEPTH, TEN_MEGABYTES_IN_BYTES
 from linksurf.common.models import (
-    Crawl,
     HTTPRequest,
     HTTPRequestMetadata,
     MimeType,
     Redirect,
-    CrawlStatus,
     URL,
     HTTPResponse,
 )
@@ -22,6 +20,7 @@ from linksurf.components.downloader.filters import ContentTypeFilter, ContentLen
 from linksurf.components.downloader.middlewares import ContentTypeMiddleware, ContentLengthMiddleware
 from linksurf.events import CrawlStartEvent
 from linksurf.events.bus import EventBus
+from linksurf.observability import current_observation, Outcome
 from linksurf.services import Services, Fetcher, BlobStorage, Cache, Database
 
 
@@ -61,20 +60,29 @@ class Downloader(LooperComponent):
 
     async def download(self, payload: Payload, lock: Lock) -> Error | None:
         if payload.crawl_id is None:
-            crawl = Crawl(status=CrawlStatus.IN_PROGRESS)
+            await self.back_queue.complete(payload)
 
-            try:
-                await self.database.start_crawl(payload.url.hash, crawl)
-            except Exception as e:
+            return Error("Payload has no scheduled crawl.", retriable=False)
+
+        try:
+            activated = await self.database.activate_crawl(payload.url.hash, payload.crawl_id,
+                                                           retrying=payload.retrying)
+            if activated is False:
+                observation = current_observation()
+
+                if observation:
+                    observation.set_outcome(Outcome.DUPLICATE)
+
                 await self.back_queue.complete(payload)
 
-                return Error("Database write failed.", retriable=True, exception=e)
+                return None
+        except Exception as e:
+            await self.back_queue.complete(payload)
 
-            payload.crawl_id = crawl.id
+            return Error("Database write failed.", retriable=True, exception=e)
 
-            await EventBus().emit(
-                CrawlStartEvent(correlation_id=payload.correlation_id, id=crawl.id, component=self.NAME,
-                                url=payload.url.address))
+        await EventBus().emit(CrawlStartEvent(correlation_id=payload.correlation_id, id=payload.crawl_id,
+                                              component=self.NAME, url=payload.url.address))
 
         async with lock:
             request = HTTPRequest(

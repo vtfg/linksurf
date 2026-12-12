@@ -40,6 +40,10 @@ class Payload:
         self._metadata = metadata
         self.correlation_id = correlation_id or uuid4().hex
         self.crawl_id = crawl_id
+        # Runtime state belongs to this delivery and is not serialized.
+        self.execution_started_at: datetime | None = None
+        self.enqueued_at: float | None = None
+        self.admitted = False
         self.discovered_at = discovered_at or datetime.now(timezone.utc)
 
         # TODO: Remove this workaround

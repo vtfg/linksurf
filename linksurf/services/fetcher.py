@@ -1,12 +1,21 @@
+import asyncio
 import time
 from urllib.parse import urlsplit
 
+from httpx import AsyncClient
 from httpx import (
-    AsyncClient,
-    ConnectTimeout as httpxConnectTimeout,
     ConnectError as httpxConnectError,
-    ReadTimeout as httpxReadTimeout,
+)
+from httpx import (
+    ConnectTimeout as httpxConnectTimeout,
+)
+from httpx import (
     ReadError as httpxReadError,
+)
+from httpx import (
+    ReadTimeout as httpxReadTimeout,
+)
+from httpx import (
     TooManyRedirects as httpxTooManyRedirects,
 )
 
@@ -16,6 +25,7 @@ from linksurf.common.settings import Settings
 from linksurf.events import RequestEvent
 from linksurf.events.bus import EventBus
 from linksurf.logger import Logger
+from linksurf.observability import metrics
 from linksurf.services.base import Service
 
 # returns the caller's IP as plain text
@@ -78,8 +88,13 @@ class HTTPXFetcher(Fetcher):
         if self.proxy is not None:
             ip = await self._check_proxy()
 
-            Logger().debug("service.debug", service="Fetcher", message="Proxy validated and injected.",
-                           proxy=self.proxy, remote_ip=ip)
+            Logger().debug(
+                "service.debug",
+                service="Fetcher",
+                message="Proxy validated and injected.",
+                proxy=self.proxy,
+                remote_ip=ip,
+            )
 
     @staticmethod
     def _validate_proxy(proxy: str) -> None:
@@ -90,7 +105,7 @@ class HTTPXFetcher(Fetcher):
         try:
             parsed = urlsplit(proxy)
             port = parsed.port  # parsing only, raises on a non-numeric port
-        except ValueError as e:
+        except ValueError:
             raise ProxyError(f"Proxy {proxy} is not a valid URL.")
 
         if parsed.scheme not in PROXY_ACCEPTED_SCHEMES:
@@ -105,17 +120,21 @@ class HTTPXFetcher(Fetcher):
         """
 
         try:
-            response = await self._client.get(PROXY_CHECK_URL, timeout=PROXY_CHECK_TIMEOUT_SECONDS)
+            response = await self._client.request(
+                method="GET", url=PROXY_CHECK_URL, timeout=PROXY_CHECK_TIMEOUT_SECONDS
+            )
 
             response.raise_for_status()
-        except Exception as e:
+        except Exception:
             raise ProxyError(f"Proxy {self.proxy} is unreachable.")
 
         proxied_ip = response.text.strip()
 
         try:
             async with AsyncClient() as client:
-                response = await client.get(PROXY_CHECK_URL, timeout=PROXY_CHECK_TIMEOUT_SECONDS)
+                response = await client.request(
+                    method="GET", url=PROXY_CHECK_URL, timeout=PROXY_CHECK_TIMEOUT_SECONDS
+                )
 
                 direct_ip = response.text.strip()
         except Exception:
@@ -154,13 +173,30 @@ class HTTPXFetcher(Fetcher):
         start_time = time.perf_counter()
 
         try:
-            response = await self._client.request(
-                method=request.method,
-                url=request.url,
-                headers=headers,
-                timeout=request.timeout,
-                follow_redirects=request.follow_redirects,
-            )
+            component = request.metadata.component
+            status_class = "none"
+            error_category = "error"
+
+            with metrics.http_duration.labels(component).time():
+                try:
+                    response = await self._client.request(
+                        method=request.method,
+                        url=request.url,
+                        headers=headers,
+                        timeout=request.timeout,
+                        follow_redirects=request.follow_redirects,
+                    )
+                except asyncio.CancelledError:
+                    error_category = "cancelled"
+
+                    raise
+                else:
+                    status_class = f"{response.status_code // 100}xx"
+                    error_category = "none"
+
+                    metrics.download_bytes.labels(component).inc(len(response.content))
+                finally:
+                    metrics.http_requests.labels(component, status_class, error_category).inc()
         except Exception as e:
             duration_ms = (time.perf_counter() - start_time) * 1000
 
@@ -187,11 +223,18 @@ class HTTPXFetcher(Fetcher):
             exception_type = type(exception)
             exception_path = f"{exception_type.__module__}.{exception_type.__qualname__}"
 
-            await EventBus().emit(RequestEvent(
-                scheme=scheme, url=request.url, method=request.method,
-                duration_ms=duration_ms, error=error, exception_type=exception_path,
-                correlation_id=request.metadata.correlation_id, component=request.metadata.component,
-            ))
+            await EventBus().emit(
+                RequestEvent(
+                    scheme=scheme,
+                    url=request.url,
+                    method=request.method,
+                    duration_ms=duration_ms,
+                    error=error,
+                    exception_type=exception_path,
+                    correlation_id=request.metadata.correlation_id,
+                    component=request.metadata.component,
+                )
+            )
 
             raise exception from e
 
@@ -199,11 +242,17 @@ class HTTPXFetcher(Fetcher):
 
         elapsed_ms = response.elapsed.total_seconds() * 1000
 
-        await EventBus().emit(RequestEvent(
-            scheme=scheme, url=request.url, method=request.method,
-            duration_ms=elapsed_ms, status_code=response.status_code,
-            correlation_id=request.metadata.correlation_id, component=request.metadata.component,
-        ))
+        await EventBus().emit(
+            RequestEvent(
+                scheme=scheme,
+                url=request.url,
+                method=request.method,
+                duration_ms=elapsed_ms,
+                status_code=response.status_code,
+                correlation_id=request.metadata.correlation_id,
+                component=request.metadata.component,
+            )
+        )
 
         return HTTPResponse(
             url=str(response.url),

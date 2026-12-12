@@ -1,21 +1,28 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any
 
 from pymongo import AsyncMongoClient, UpdateOne
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import DuplicateKeyError
 
-from linksurf.common.constants import MAX_DOMAIN_CONSECUTIVE_LOCKS, MAX_CRAWL_HISTORY_PER_URL
+from linksurf.common.constants import (
+    MAX_CRAWL_HISTORY_PER_URL,
+    MAX_DOMAIN_CONSECUTIVE_LOCKS,
+)
 from linksurf.common.models import (
+    URL,
     BucketModel,
     BucketState,
     ComponentExecution,
     Crawl,
+    CrawlStatus,
     WorkerModel,
 )
+from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.services.base import Service
 
@@ -55,20 +62,19 @@ class URLModel:
     priority: int
     correlation_id: str
     crawls: list[Crawl] = field(default_factory=list)
-    # ^ contains only the last MAX_CRAWL_HISTORY_PER_URL entries
-    # empty list means the Frontier registered this URL but the Downloader didn't attempted to fetch yet
-    # current state (status, request, response, content, redirects, metadata) is read from crawls[-1]
-    discovered_at: datetime = datetime.now(timezone.utc)
+    # Durable work envelope; only URLs with pending work are schedulable.
+    pending: dict[str, Any] | None = None
+    discovered_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class Database(Service):
     NAME = "database"
 
-    async def register_url(self, url: URLModel) -> None:
+    async def register_url(self, url: URLModel) -> bool:
         """
         Save a URL to the database.
 
-        Doesn't upsert to prevent state loss.
+        Insert-only admission: crawl, Frontier execution and pending work are atomic.
         """
 
         raise NotImplementedError()
@@ -83,8 +89,12 @@ class Database(Service):
 
         raise NotImplementedError()
 
-    async def update_crawl(self, crawl_id: str, execution: ComponentExecution,
-                           fields: dict[str, Any]) -> None:
+    async def activate_crawl(self, hash: str, crawl_id: str, *, retrying: bool = False) -> bool:
+        """Activate an existing crawl by ID and consume its matching pending work."""
+
+        raise NotImplementedError()
+
+    async def update_crawl(self, crawl_id: str, execution: ComponentExecution, fields: dict[str, Any]) -> bool:
         """
         Records a component `execution` entry into the crawl identified by `crawl_id`, overwriting any existing
         entry for the same component (only happens on retries).
@@ -113,7 +123,7 @@ class Database(Service):
 
     async def get_domain_urls(self, domain: str, limit: int) -> list[URLModel]:
         """
-        Gets a list of N (`limit`) never crawled URLs for a domain after ordering by priority.
+        Gets a list of N (`limit`) pending URLs for a domain after ordering by priority.
         """
 
         raise NotImplementedError()
@@ -147,7 +157,7 @@ class Database(Service):
                               threshold: int = 5) -> DomainStatus | None:
         """
         Increments the domain's page count for a language.
-        
+
         Blocks the domain if language isn't allowed and its count reaches the defined threshold.
         """
 
@@ -200,12 +210,14 @@ class MongoDatabase(Database):
         self._database: AsyncDatabase | None = None
 
     async def on_start(self, settings: Settings):
-        client = AsyncMongoClient(self.uri)
+        client = AsyncMongoClient(self.uri, tz_aware=True)
         database = client[self.name]
 
         await client.aconnect()
 
         await client.admin.command('ping')
+        await database["urls"].create_index("hash", unique=True)
+        await database["urls"].create_index([("bucket", 1), ("domain", 1), ("priority", -1)])
 
         self._client = client
         self._database = database
@@ -216,58 +228,178 @@ class MongoDatabase(Database):
             self._database = None
             self._client = None
 
-    async def register_url(self, url: URLModel) -> None:
+    async def register_url(self, url: URLModel) -> bool:
         if self._client is None or self._database is None:
             raise RuntimeError("Service not started.")
 
-        await self._database["urls"].update_one(
-            {"hash": url.hash},
-            {"$setOnInsert": asdict(url)},
-            upsert=True,
+        try:
+            result = await self._database["urls"].update_one(
+                {"hash": url.hash},
+                {"$setOnInsert": asdict(url)},
+                upsert=True,
+            )
+
+            if result.upserted_id is not None:
+                return True
+        except DuplicateKeyError:
+            # Another admission already inserted this hash; never replace its work.
+            pass
+
+        existing = await self._database["urls"].find_one({"hash": url.hash}, {"crawls.id": 1})
+
+        return bool(
+            existing and url.crawls and any(crawl["id"] == url.crawls[-1].id for crawl in existing.get("crawls", []))
         )
 
     async def start_crawl(self, hash: str, crawl: Crawl) -> None:
-        if self._client is None or self._database is None:
+        if self._database is None:
             raise RuntimeError("Service not started.")
 
-        # prevents race condition with update_crawl
-        result = await self._database["urls"].update_one(
-            {"hash": hash},
-            {"$push": {"crawls": {"$each": [asdict(crawl)], "$slice": -MAX_CRAWL_HISTORY_PER_URL}}},
-        )
+        document = await self._database["urls"].find_one({"hash": hash})
 
-        if result.matched_count == 0:
+        if document is None:
             raise ValueError(f"No URL document found for hash {hash}.")
 
-    async def update_crawl(self, crawl_id: str, execution: ComponentExecution, fields: dict[str, Any]) -> None:
-        if self._client is None or self._database is None:
-            raise RuntimeError("Service not started.")
-
-        execution_data = asdict(execution)
-
-        overwrite_fields = {f"crawls.$[crawl].{key}": value for key, value in fields.items()}
-        overwrite_fields["crawls.$[crawl].components.$[execution]"] = execution_data
-
-        result = await self._database["urls"].update_one(
-            {"crawls": {"$elemMatch": {"id": crawl_id, "components.component": execution.component}}},
-            {"$set": overwrite_fields},
-            array_filters=[{"crawl.id": crawl_id}, {"execution.component": execution.component}],
-        )
-
-        if result.matched_count > 0:
+        if document.get("pending") or any(item["id"] == crawl.id for item in document.get("crawls", [])):
             return
 
-        # no existing entry for this component in this crawl: append instead of overwrite
-        append_fields = {f"crawls.$[crawl].{key}": value for key, value in fields.items()}
+        payload = Payload(URL(document["address"]), crawl_id=crawl.id, priority=document.get("priority", 0))
 
         await self._database["urls"].update_one(
-            {"crawls.id": crawl_id},
+            {"hash": hash, "crawls.id": {"$ne": crawl.id}, "pending": None},
             {
-                "$push": {"crawls.$[crawl].components": execution_data},
-                "$set": append_fields,
+                "$push": {"crawls": {"$each": [asdict(crawl)], "$slice": -MAX_CRAWL_HISTORY_PER_URL}},
+                "$set": {"pending": payload.to_dict()},
             },
+        )
+
+    async def activate_crawl(self, hash: str, crawl_id: str, *, retrying: bool = False) -> bool:
+        if self._database is None:
+            raise RuntimeError("Service not started.")
+
+        states = [CrawlStatus.PENDING.value, CrawlStatus.IN_PROGRESS.value]
+
+        if retrying:
+            states.append(CrawlStatus.ERRORED.value)
+
+        result = await self._database["urls"].update_one(
+            {
+                "hash": hash,
+                "crawls": {"$elemMatch": {"id": crawl_id, "status": {"$in": states}}},
+                "$or": [{"pending.crawl_id": crawl_id}, {"pending": None}],
+            },
+            {"$set": {"crawls.$[crawl].status": CrawlStatus.IN_PROGRESS.value, "pending": None}},
             array_filters=[{"crawl.id": crawl_id}],
         )
+
+        return result.matched_count > 0
+
+    async def update_crawl(self, crawl_id: str, execution: ComponentExecution, fields: dict[str, Any]) -> bool:
+        if self._database is None:
+            raise RuntimeError("Service not started.")
+
+        terminal_statuses = [
+            CrawlStatus.SKIPPED.value,
+            CrawlStatus.REDIRECTED.value,
+            CrawlStatus.ERRORED.value,
+            CrawlStatus.SUCCEEDED.value,
+        ]
+
+        # One atomic pipeline replaces this component's latest execution and patches state.
+        # Terminal state cannot be downgraded by an upstream writer arriving after publication.
+        component_executions = {
+            "$filter": {
+                "input": "$$crawl.components",
+                "as": "execution",
+                "cond": {"$eq": ["$$execution.component", execution.component]},
+            },
+        }
+        latest_finished_at = {
+            "$max": {
+                "$map": {
+                    "input": component_executions,
+                    "as": "old",
+                    "in": "$$old.finished_at",
+                },
+            },
+        }
+        newer_execution_exists = {"$gt": [latest_finished_at, {"$literal": execution.finished_at}]}
+
+        patch = {key: {"$literal": value} for key, value in fields.items() if key not in {"status", "finished_at"}}
+        patch["components"] = {
+            "$concatArrays": [
+                {
+                    "$filter": {
+                        "input": "$$crawl.components",
+                        "as": "execution",
+                        "cond": {"$ne": ["$$execution.component", execution.component]},
+                    },
+                },
+                {"$literal": [asdict(execution)]},
+            ],
+        }
+
+        if "status" in fields:
+            patch["status"] = {
+                "$cond": [
+                    {"$in": ["$$crawl.status", terminal_statuses]},
+                    "$$crawl.status",
+                    {"$literal": fields["status"]},
+                ],
+            }
+
+        if "finished_at" in fields:
+            patch["finished_at"] = {
+                "$cond": [
+                    {"$in": ["$$crawl.status", terminal_statuses]},
+                    "$$crawl.finished_at",
+                    {"$literal": fields["finished_at"]},
+                ],
+            }
+
+        update_pipeline = [
+            {
+                "$set": {
+                    "crawls": {
+                        "$map": {
+                            "input": "$crawls",
+                            "as": "crawl",
+                            "in": {
+                                "$cond": [
+                                    {
+                                        "$and": [
+                                            {"$eq": ["$$crawl.id", crawl_id]},
+                                            {"$not": [newer_execution_exists]},
+                                        ]
+                                    },
+                                    {"$mergeObjects": ["$$crawl", patch]},
+                                    "$$crawl",
+                                ],
+                            },
+                        },
+                    },
+                },
+            }
+        ]
+
+        previous = await self._database["urls"].find_one_and_update(
+            {"crawls.id": crawl_id},
+            update_pipeline,
+            return_document=False,
+        )
+
+        if previous is None:
+            return False
+
+        old = next(crawl for crawl in previous["crawls"] if crawl["id"] == crawl_id)
+        stale = any(
+            item["component"] == execution.component
+            and item.get("finished_at")
+            and item["finished_at"] > execution.finished_at
+            for item in old["components"]
+        )
+
+        return not stale and fields.get("status") in terminal_statuses and old.get("status") not in terminal_statuses
 
     async def save_domain(self, domain: str, bucket: int) -> None:
         if self._client is None:
@@ -284,13 +416,8 @@ class MongoDatabase(Database):
             raise RuntimeError("Service not started.")
 
         pipeline = [
-            {"$match": {"domain": {"$nin": excluded}, "bucket": {"$in": buckets}, "crawls": {"$size": 0}}},
-            {
-                "$group": {
-                    "_id": "$domain",
-                    "avgPriority": {"$avg": "$priority"}
-                }
-            },
+            {"$match": {"domain": {"$nin": excluded}, "bucket": {"$in": buckets}, "pending": {"$type": "object"}}},
+            {"$group": {"_id": "$domain", "avgPriority": {"$avg": "$priority"}}},
             {"$sort": {"avgPriority": -1}},
             {"$limit": limit},
         ]
@@ -304,8 +431,12 @@ class MongoDatabase(Database):
         if self._client is None:
             raise RuntimeError("Service not started.")
 
-        cursor = self._database["urls"].find(
-            {"domain": domain, "crawls": {"$size": 0}}).sort("priority", -1).limit(limit)
+        cursor = (
+            self._database["urls"]
+            .find({"domain": domain, "pending": {"$type": "object"}})
+            .sort("priority", -1)
+            .limit(limit)
+        )
         documents = await cursor.to_list(length=limit)
 
         urls: list[URLModel] = []
@@ -319,6 +450,7 @@ class MongoDatabase(Database):
                 priority=document["priority"],
                 correlation_id=document["correlation_id"],
                 crawls=[Crawl.from_dict(crawl) for crawl in document["crawls"]],
+                pending=document.get("pending"),
                 discovered_at=document["discovered_at"],
             )
 

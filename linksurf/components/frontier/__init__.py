@@ -1,23 +1,30 @@
+from uuid import uuid4
+
 from linksurf.broker.base import Broker
-from linksurf.common.models import Country
+from linksurf.common.models import Country, Crawl
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
 from linksurf.components.base import ConsumerComponent
 from linksurf.components.frontier.deduplicators import URLDeduplicator
-from linksurf.components.frontier.filters import RobotsExclusionFilter, CountryFilter
-from linksurf.components.frontier.middlewares import RobotsExclusionMiddleware, DNSMiddleware, CountryMiddleware
+from linksurf.components.frontier.filters import CountryFilter, RobotsExclusionFilter
+from linksurf.components.frontier.middlewares import (
+    CountryMiddleware,
+    DNSMiddleware,
+    RobotsExclusionMiddleware,
+)
 from linksurf.components.frontier.prioritizers import MultiFactorPrioritizer
 from linksurf.components.frontier.rules import (
+    BLOCKED_EXTENSIONS,
+    BlockedDomainsRule,
     SchemeRule,
     URLExtensionRule,
     URLLimitsRule,
-    BlockedDomainsRule,
-    BLOCKED_EXTENSIONS,
 )
 from linksurf.events import CrawlPendingEvent
 from linksurf.events.bus import EventBus
-from linksurf.services import Services, Database
+from linksurf.observability import Outcome, current_observation
+from linksurf.services import Database, Services
 from linksurf.services.database import URLModel
 from linksurf.utils.hashing import bucketize
 
@@ -57,6 +64,8 @@ class Frontier(ConsumerComponent):
         await self.subscribe(self.TOPIC, self.process, concurrency=100)
 
     async def process(self, payload: Payload) -> Error | None:
+        payload.crawl_id = payload.crawl_id or uuid4().hex
+
         proceed, error = await self.rule(payload)
 
         if error is not None:
@@ -90,6 +99,13 @@ class Frontier(ConsumerComponent):
 
         bucket = bucketize(payload.url.domain)
 
+        observation = current_observation()
+        execution = self.create_execution(payload, payload.execution_started_at, observation)
+        crawl = Crawl(
+            id=payload.crawl_id,
+            components=[execution],
+            started_at=payload.execution_started_at,
+        )
         url = URLModel(
             address=payload.url.address,
             hash=payload.url.hash,
@@ -98,15 +114,26 @@ class Frontier(ConsumerComponent):
             priority=payload.priority or 0,
             correlation_id=payload.correlation_id,
             discovered_at=payload.discovered_at,
+            crawls=[crawl],
+            pending=payload.to_dict(),
         )
 
         try:
-            await self.database.register_url(url)
             await self.database.save_domain(payload.url.domain, bucket)
+
+            admitted = await self.database.register_url(url)
+
+            if admitted is False:
+                observation.set_outcome(Outcome.DUPLICATE)
+
+                return None
+
+            payload.admitted = True
         except Exception as e:
             return Error("Database write failed.", retriable=True, exception=e)
 
         await EventBus().emit(
-            CrawlPendingEvent(correlation_id=payload.correlation_id, component=self.NAME, url=url.address))
+            CrawlPendingEvent(correlation_id=payload.correlation_id, component=self.NAME, url=url.address)
+        )
 
         return None
