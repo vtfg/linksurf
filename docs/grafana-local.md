@@ -23,11 +23,10 @@ the observability stack:
 LINKSURF_COMPOSE_PROJECT=my-project docker compose -f observability/compose.yaml up -d
 ```
 
-Open [Fleet](http://localhost:3000/d/linksurf-fleet),
-[Components](http://localhost:3000/d/linksurf-components),
-[HTTP and queues](http://localhost:3000/d/linksurf-queues-http), or
-[Collector delivery](http://localhost:3000/d/linksurf-telemetry).
-Four dashboards and the Prometheus and Loki data sources are provisioned automatically.
+Open the [Linksurf dashboard](http://localhost:3000/d/linksurf). It groups fleet,
+components, HTTP/queues and telemetry delivery into collapsible sections with shared
+data source, environment and component filters. The dashboard and the Prometheus
+and Loki data sources are provisioned automatically.
 The localhost anonymous session has Editor access so Explore is available without
 logging in; provisioned dashboard files remain read-only.
 

@@ -22,9 +22,9 @@ by `LoggingListener` or by the application logger.
 
 ## Grafana
 
-Import the four dashboard JSON files in `observability/grafana/` and select the
-Prometheus and Loki data sources. Dashboards cover fleet state, components,
-HTTP/queues and collector delivery. Environment filters and worker
+Import `observability/grafana/linksurf.json` and select the Prometheus and Loki
+data sources. The dashboard groups fleet state, components, HTTP/queues and
+collector delivery into collapsible sections. Environment filters and worker
 `instance` labels allow fleet aggregation without putting URL or crawl identifiers
 in metric labels. The **Logs** link opens Loki for error inspection.
 

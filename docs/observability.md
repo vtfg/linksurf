@@ -2,8 +2,8 @@
 
 Workers expose cumulative Prometheus metrics through `MetricsExtension` on port 9100.
 Alloy discovers each labeled worker, scrapes it every 10 seconds and forwards samples
-to Prometheus or Grafana Cloud. Grafana provides fleet, component,
-HTTP/queue and collector dashboards.
+to Prometheus or Grafana Cloud. Grafana provides one dashboard with fleet, component,
+HTTP/queue and collector sections.
 
 ## Measurements
 
@@ -24,9 +24,9 @@ Component metrics use a bounded `component` label. Outcomes are `success`, `reje
 and `cancelled`. Errors and cancellation take precedence over normal outcomes.
 URLs, crawl IDs, correlation IDs and exception messages never become metric labels.
 
-The Components dashboard includes completed run counts, average execution time and
+The Components section includes completed run counts, average execution time and
 result percentages for each rule, middleware and filter within its component. The
-HTTP and queues dashboard includes request counts, final HTTP status codes and average
+HTTP and queues section includes request counts, final HTTP status codes and average
 request duration. Counters use `increase()` for the selected time range; durations
 are weighted across workers using histogram sums and counts. Result percentages use
 the adaptive rate interval and include errors and cancellations in the denominator.

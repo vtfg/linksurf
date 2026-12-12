@@ -43,7 +43,7 @@ def main():
 
         print(json.dumps(report, indent=2))
 
-        assert len(dashboards) == 4, 'Expected four metrics and collector dashboards'
+        assert {dashboard['uid'] for dashboard in dashboards} == {'linksurf'}, 'Expected the unified Linksurf dashboard'
         assert report['workers_up'] > 0, 'Wait for the next Alloy scrape or check worker logs'
 
         if args.workers is not None:
