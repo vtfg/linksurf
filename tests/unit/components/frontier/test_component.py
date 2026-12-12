@@ -651,6 +651,7 @@ class TestFrontier:
         assert registered.crawls[0].status == "pending"
         assert registered.crawls[0].finished_at is None
         assert registered.crawls[0].components[0].component == "Frontier"
+        assert registered.crawls[0].components[0].outcome == "success"
         restored = Payload.from_dict(registered.pending)
         assert restored.crawl_id == payload.crawl_id
         assert saved_domains == [(payload.url.domain, bucket)]

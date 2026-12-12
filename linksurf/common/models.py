@@ -226,6 +226,7 @@ class ComponentExecution:
     deduplicator: str | None
     middlewares: list[str]
     filters: list[str]
+    outcome: str | None = None
     retries: int = 0
     # seen: bool | None -> future: response from Deduplicator (?!)
     error: str | None = None

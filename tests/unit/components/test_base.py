@@ -1,4 +1,5 @@
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -357,6 +358,34 @@ class TestBaseComponent:
             "component.publish": 2,
         }
         assert broker.messages.get("topic") == [(payload1, 1), (payload2, 2), (payload3, 3)]
+
+    async def test_returned_errors_and_cancelled_attempts_are_persisted(self, metrics):
+        component = Component(FakeBroker())
+        component.NAME = "Parser"
+        component.database = AsyncMock()
+        payload = Payload(URL("https://example.com"), crawl_id="scheduled-crawl")
+
+        async def failure(payload):
+            return Error("returned failure")
+
+        await component.run(payload, failure)
+
+        execution = component.database.update_crawl.call_args.args[1]
+        assert execution.outcome == "error"
+        assert execution.error == "returned failure"
+        assert component.database.update_crawl.call_args.args[2]["status"] == "errored"
+
+        payload.retrying = True
+
+        async def cancellation(payload):
+            raise asyncio.CancelledError()
+
+        with pytest.raises(asyncio.CancelledError):
+            await component.run(payload, cancellation)
+
+        assert payload.crawl_id == "scheduled-crawl"
+        assert component.database.update_crawl.call_args.args[1].outcome == "cancelled"
+        assert metrics.registry.get_sample_value("linksurf_component_in_flight", {"component": "Parser"}) == 0
 
 
 class TestConsumerComponent:

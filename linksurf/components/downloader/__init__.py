@@ -20,6 +20,7 @@ from linksurf.components.downloader.filters import ContentTypeFilter, ContentLen
 from linksurf.components.downloader.middlewares import ContentTypeMiddleware, ContentLengthMiddleware
 from linksurf.events import CrawlStartEvent
 from linksurf.events.bus import EventBus
+from linksurf.observability import current_observation, Outcome
 from linksurf.services import Services, Fetcher, BlobStorage, Cache, Database
 
 
@@ -67,6 +68,11 @@ class Downloader(LooperComponent):
             activated = await self.database.activate_crawl(payload.url.hash, payload.crawl_id,
                                                            retrying=payload.retrying)
             if activated is False:
+                observation = current_observation()
+
+                if observation:
+                    observation.set_outcome(Outcome.DUPLICATE)
+
                 await self.back_queue.complete(payload)
 
                 return None

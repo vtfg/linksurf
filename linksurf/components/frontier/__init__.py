@@ -23,6 +23,7 @@ from linksurf.components.frontier.rules import (
 )
 from linksurf.events import CrawlPendingEvent
 from linksurf.events.bus import EventBus
+from linksurf.observability import Outcome, current_observation
 from linksurf.services import Database, Services
 from linksurf.services.database import URLModel
 from linksurf.utils.hashing import bucketize
@@ -98,7 +99,8 @@ class Frontier(ConsumerComponent):
 
         bucket = bucketize(payload.url.domain)
 
-        execution = self.create_execution(payload, payload.execution_started_at)
+        observation = current_observation()
+        execution = self.create_execution(payload, payload.execution_started_at, observation)
         crawl = Crawl(
             id=payload.crawl_id,
             components=[execution],
@@ -122,6 +124,8 @@ class Frontier(ConsumerComponent):
             admitted = await self.database.register_url(url)
 
             if admitted is False:
+                observation.set_outcome(Outcome.DUPLICATE)
+
                 return None
 
             payload.admitted = True

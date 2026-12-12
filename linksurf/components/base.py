@@ -11,6 +11,13 @@ from linksurf.common.settings import Settings
 from linksurf.common.types import Error, Response
 from linksurf.events.bus import EventBus
 from linksurf.logger import Logger
+from linksurf.observability import (
+    Observation,
+    Outcome,
+    current_observation,
+    metrics,
+    observe,
+)
 from linksurf.services import Database, Services
 
 
@@ -187,6 +194,11 @@ class Component:
                                 passed=bool(response.data)))
 
             if not response.data:
+                observation = current_observation()
+
+                if observation is not None:
+                    observation.set_outcome(Outcome.REJECTED)
+
                 return False, None
 
         return True, None
@@ -231,6 +243,11 @@ class Component:
             return None, response.error
 
         if response.seen:
+            observation = current_observation()
+
+            if observation is not None:
+                observation.set_outcome(Outcome.DUPLICATE)
+
             await EventBus().emit(
                 DeduplicatorFinishEvent(correlation_id=correlation_id, url=url, component=component_name,
                                         deduplicator=deduplicator_name, seen=True))
@@ -341,6 +358,11 @@ class Component:
                                   passed=bool(response.data)))
 
             if not response.data:
+                observation = current_observation()
+
+                if observation is not None:
+                    observation.set_outcome(Outcome.REJECTED)
+
                 return False, None
 
         return True, None
@@ -403,7 +425,7 @@ class Component:
 
         return response.data, None
 
-    def create_execution(self, payload: Payload, started_at: datetime) -> ComponentExecution:
+    def create_execution(self, payload: Payload, started_at: datetime, observation: Observation) -> ComponentExecution:
         return ComponentExecution(
             component=self.NAME,
             rules=[type(rule).__name__ for rule in self.rules],
@@ -413,6 +435,7 @@ class Component:
             retries=payload.retries,
             started_at=started_at,
             finished_at=datetime.now(timezone.utc),
+            outcome=observation.outcome.value,
         )
 
     async def run(self, payload: Payload, callback: Callable[..., Awaitable[Error | None]],
@@ -431,48 +454,52 @@ class Component:
         started_at = datetime.now(timezone.utc)
         start_time = time.perf_counter()
 
-        payload.execution_started_at = started_at
-        common = {
-            "correlation_id": payload.correlation_id,
-            "url": payload.url.address,
-            "component": self.NAME,
-            "retrying": payload.retrying,
-            "retries": payload.retries,
-        }
+        with observe(self.NAME) as observation:
+            payload.execution_started_at = started_at
+            common = {
+                "correlation_id": payload.correlation_id,
+                "url": payload.url.address,
+                "component": self.NAME,
+                "retrying": payload.retrying,
+                "retries": payload.retries,
+            }
 
-        await EventBus().emit(ComponentStartEvent(**common, **event_fields))
+            await EventBus().emit(ComponentStartEvent(**common, **event_fields))
 
-        error = None
+            error = None
 
-        try:
             try:
-                if payload.retrying and self.NAME not in {"Frontier", "Downloader"}:
-                    await self.database.activate_crawl(payload.url.hash, payload.crawl_id, retrying=True)
+                try:
+                    if payload.retrying and self.NAME not in {"Frontier", "Downloader"}:
+                        await self.database.activate_crawl(payload.url.hash, payload.crawl_id, retrying=True)
 
-                error = await callback(payload, *extra)
-            except Exception as exception:
-                error = Error("Uncaught error.", exception=exception, retriable=False, unexpected=True)
+                    error = await callback(payload, *extra)
+                except Exception as exception:
+                    error = Error("Uncaught error.", exception=exception, retriable=False, unexpected=True)
 
-            if error is not None:
-                await EventBus().emit(ComponentErrorEvent(
-                    **common,
-                    error=error.message,
-                    retriable=error.retriable,
-                    unexpected=error.unexpected,
-                    exception=error.exception,
-                ))
-            else:
-                duration_ms = (time.perf_counter() - start_time) * 1000
+                if error is not None:
+                    observation.set_outcome(Outcome.ERROR)
 
-                await EventBus().emit(ComponentFinishEvent(**common, **event_fields, duration_ms=duration_ms))
-        except asyncio.CancelledError:
-            error = Error("Execution cancelled.", retriable=True)
+                    await EventBus().emit(ComponentErrorEvent(
+                        **common,
+                        error=error.message,
+                        retriable=error.retriable,
+                        unexpected=error.unexpected,
+                        exception=error.exception,
+                    ))
+                else:
+                    duration_ms = (time.perf_counter() - start_time) * 1000
 
-            raise
-        finally:
-            execution = self.create_execution(payload, started_at)
+                    await EventBus().emit(ComponentFinishEvent(**common, **event_fields, duration_ms=duration_ms))
+            except asyncio.CancelledError:
+                observation.outcome = Outcome.CANCELLED
+                error = Error("Execution cancelled.", retriable=True)
 
-            await self._save_execution(payload, execution, error)
+                raise
+            finally:
+                execution = self.create_execution(payload, started_at, observation)
+
+                await self._save_execution(payload, execution, error)
 
         return error
 
@@ -509,6 +536,7 @@ class Component:
 
         if self.NAME == "Frontier":
             if not payload.admitted:
+                metrics.crawl_completions.labels("errored" if error else "skipped").inc()
                 return
             else:
                 try:
@@ -568,6 +596,7 @@ class Component:
             Logger().exception("component.error", component=self.NAME, message="Failed to save crawl execution.")
 
         if status != CrawlStatus.IN_PROGRESS and completed:
+            metrics.crawl_completions.labels(status.value).inc()
 
             await EventBus().emit(
                 CrawlFinishEvent(correlation_id=payload.correlation_id, id=payload.crawl_id, component=self.NAME,
