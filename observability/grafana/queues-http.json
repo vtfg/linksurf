@@ -2,7 +2,7 @@
   "uid": "linksurf-queues-http",
   "title": "Linksurf \u00b7 HTTP and queues",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "1m",
   "time": {
     "from": "now-1h",
@@ -13,9 +13,10 @@
   ],
   "panels": [
     {
-      "id": 1,
-      "title": "Outbound requests / second",
-      "type": "timeseries",
+      "id": 7,
+      "title": "Request count per component",
+      "description": "Estimated fetch count over the selected time range, including transport failures and cancellations. Followed redirects count as one fetch. IPinfo lookups are excluded from new measurements.",
+      "type": "bargauge",
       "datasource": {
         "type": "prometheus",
         "uid": "$metrics"
@@ -28,7 +29,93 @@
       },
       "targets": [
         {
-          "expr": "sum by (component,status_class,error_category) (rate(linksurf_http_requests_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m]))",
+          "expr": "sum by (component) (increase(linksurf_http_requests_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__range]))",
+          "refId": "A",
+          "legendFormat": "{{component}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Average request duration",
+      "description": "Mean complete fetch duration across workers, including followed redirects, failures and cancellations. IPinfo lookups are excluded from new measurements.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component) (rate(linksurf_http_requests_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])) / sum by (component) (rate(linksurf_http_requests_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{component}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 1,
+      "title": "Outbound requests / second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component,status_class,error_category) (rate(linksurf_http_requests_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
           "refId": "A",
           "legendFormat": "{{component}} \u00b7 {{status_class}} \u00b7 {{error_category}}"
         }
@@ -36,6 +123,77 @@
       "fieldConfig": {
         "defaults": {
           "unit": "reqps"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "title": "HTTP response status codes",
+      "description": "Final response codes per second. Transport failures have no HTTP code and remain in the outbound requests panel. Exact codes are available after workers restart with this instrumentation. IPinfo lookups are excluded from new measurements.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component,status_code) (rate(linksurf_http_requests_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",status_code=~\"[1-5][0-9][0-9]\"}[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{component}} \u00b7 {{status_code}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "HTTP p95 duration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le,component) (rate(linksurf_http_requests_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])))",
+          "refId": "A",
+          "legendFormat": "{{component}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
         },
         "overrides": []
       }
@@ -50,13 +208,13 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 16,
         "w": 12,
         "h": 8
       },
       "targets": [
         {
-          "expr": "sum by (component) (rate(linksurf_download_bytes_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m]))",
+          "expr": "sum by (component) (rate(linksurf_download_bytes_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
           "refId": "A",
           "legendFormat": "{{component}}"
         }
@@ -64,34 +222,6 @@
       "fieldConfig": {
         "defaults": {
           "unit": "Bps"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 3,
-      "title": "HTTP p95 duration",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$metrics"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 8,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "expr": "histogram_quantile(0.95, sum by (le,component) (rate(linksurf_http_requests_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m])))",
-          "refId": "A",
-          "legendFormat": "{{component}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s"
         },
         "overrides": []
       }
@@ -105,8 +235,8 @@
         "uid": "$metrics"
       },
       "gridPos": {
-        "x": 12,
-        "y": 8,
+        "x": 0,
+        "y": 24,
         "w": 12,
         "h": 8
       },
@@ -133,14 +263,14 @@
         "uid": "$metrics"
       },
       "gridPos": {
-        "x": 0,
-        "y": 16,
+        "x": 12,
+        "y": 24,
         "w": 12,
         "h": 8
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(linksurf_queue_items_wait_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(linksurf_queue_items_wait_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
           "refId": "A",
           "legendFormat": "Local queue p95 wait"
         }
@@ -161,8 +291,8 @@
         "uid": "$metrics"
       },
       "gridPos": {
-        "x": 12,
-        "y": 16,
+        "x": 0,
+        "y": 32,
         "w": 12,
         "h": 8
       },

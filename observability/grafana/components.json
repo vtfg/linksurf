@@ -2,7 +2,7 @@
   "uid": "linksurf-components",
   "title": "Linksurf \u00b7 Components",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "1m",
   "time": {
     "from": "now-1h",
@@ -13,9 +13,10 @@
   ],
   "panels": [
     {
-      "id": 1,
-      "title": "Completed attempts / second",
-      "type": "timeseries",
+      "id": 7,
+      "title": "Completed runs by component and outcome",
+      "description": "Estimated completed attempts over the selected time range. Success and error remain separate from rejected, duplicate and cancelled outcomes.",
+      "type": "bargauge",
       "datasource": {
         "type": "prometheus",
         "uid": "$metrics"
@@ -28,7 +29,79 @@
       },
       "targets": [
         {
-          "expr": "sum by (component,outcome) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m]))",
+          "expr": "sum by (component,outcome) (increase(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__range]))",
+          "refId": "A",
+          "legendFormat": "{{component}} \u00b7 {{outcome}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Average execution time per component",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component) (rate(linksurf_component_executions_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])) / sum by (component) (rate(linksurf_component_executions_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{component}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "description": "Mean attempt duration, weighted by execution count across workers and all outcomes."
+    },
+    {
+      "id": 1,
+      "title": "Completed attempts / second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component,outcome) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
           "refId": "A",
           "legendFormat": "{{component}} \u00b7 {{outcome}}"
         }
@@ -50,13 +123,13 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 8,
         "w": 12,
         "h": 8
       },
       "targets": [
         {
-          "expr": "sum by (component) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",outcome=\"error\"}[5m])) / sum by (component) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m]))",
+          "expr": "sum by (component) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",outcome=\"error\"}[$__rate_interval])) / sum by (component) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
           "refId": "A",
           "legendFormat": "{{component}}"
         }
@@ -69,8 +142,9 @@
       }
     },
     {
-      "id": 3,
-      "title": "Mean duration",
+      "id": 8,
+      "title": "Rule result rate",
+      "description": "Share of completed executions for each component and executor. Success means passed for rules and filters; rejected means false. Errors and cancellations are separate outcomes. Only executors actually reached are counted.",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -78,22 +152,125 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 8,
-        "w": 12,
+        "y": 16,
+        "w": 24,
         "h": 8
       },
       "targets": [
         {
-          "expr": "sum by (component) (rate(linksurf_component_executions_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m])) / sum by (component) (rate(linksurf_component_executions_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m]))",
+          "expr": "sum by (component,executor,outcome) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"rule\"}[$__rate_interval])) / ignoring (outcome) group_left () (sum by (component,executor) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"rule\"}[$__rate_interval])) > 0)",
           "refId": "A",
-          "legendFormat": "{{component}}"
+          "legendFormat": "{{component}} \u00b7 {{executor}} \u00b7 {{outcome}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "s"
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
         },
         "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Middleware result rate",
+      "description": "Share of completed executions for each component and executor. Success means passed for rules and filters; rejected means false. Errors and cancellations are separate outcomes. Only executors actually reached are counted.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component,executor,outcome) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"middleware\"}[$__rate_interval])) / ignoring (outcome) group_left () (sum by (component,executor) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"middleware\"}[$__rate_interval])) > 0)",
+          "refId": "A",
+          "legendFormat": "{{component}} \u00b7 {{executor}} \u00b7 {{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Filter result rate",
+      "description": "Share of completed executions for each component and executor. Success means passed for rules and filters; rejected means false. Errors and cancellations are separate outcomes. Only executors actually reached are counted.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component,executor,outcome) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"filter\"}[$__rate_interval])) / ignoring (outcome) group_left () (sum by (component,executor) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"filter\"}[$__rate_interval])) > 0)",
+          "refId": "A",
+          "legendFormat": "{{component}} \u00b7 {{executor}} \u00b7 {{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
       }
     },
     {
@@ -105,14 +282,14 @@
         "uid": "$metrics"
       },
       "gridPos": {
-        "x": 12,
-        "y": 8,
+        "x": 0,
+        "y": 40,
         "w": 12,
         "h": 8
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le,component) (rate(linksurf_component_executions_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le,component) (rate(linksurf_component_executions_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])))",
           "refId": "A",
           "legendFormat": "{{component}}"
         }
@@ -133,8 +310,8 @@
         "uid": "$metrics"
       },
       "gridPos": {
-        "x": 0,
-        "y": 16,
+        "x": 12,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -161,8 +338,8 @@
         "uid": "$metrics"
       },
       "gridPos": {
-        "x": 12,
-        "y": 16,
+        "x": 0,
+        "y": 48,
         "w": 12,
         "h": 8
       },

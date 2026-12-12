@@ -24,6 +24,15 @@ Component metrics use a bounded `component` label. Outcomes are `success`, `reje
 and `cancelled`. Errors and cancellation take precedence over normal outcomes.
 URLs, crawl IDs, correlation IDs and exception messages never become metric labels.
 
+The Components dashboard includes completed run counts, average execution time and
+result percentages for each rule, middleware and filter within its component. The
+HTTP and queues dashboard includes request counts, final HTTP status codes and average
+request duration. Counters use `increase()` for the selected time range; durations
+are weighted across workers using histogram sums and counts. Result percentages use
+the adaptive rate interval and include errors and cancellations in the denominator.
+Exact HTTP status codes and executor results require workers running the new instrumentation;
+existing component and HTTP duration history remains available.
+
 `observe()` updates the in-process registry and restores task-local
 outcome context on completion, exception or cancellation. Observation performs no
 network I/O. Scraping an endpoint reads the same cumulative registry each time.
