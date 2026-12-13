@@ -42,14 +42,14 @@ class Payload:
         self.correlation_id = correlation_id or uuid4().hex
         self.crawl_id = crawl_id
         self.crawl_started_at = crawl_started_at
-        # Runtime state belongs to this delivery and is not serialized.
+        self.discovered_at = discovered_at or datetime.now(timezone.utc)
+
+        # not serialized
         self.execution_started_at: datetime | None = None
         self.enqueued_at: float | None = None
         self.admitted = False
-        self.discovered_at = discovered_at or datetime.now(timezone.utc)
 
         # TODO: Remove this workaround
-        # in-memory only, never serialized
         # tracks if this Payload was handed onward to the next pipeline stage
         # must be set explicitly before publishing to another component
         # used inside the Component's execution saving logic

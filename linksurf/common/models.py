@@ -234,7 +234,7 @@ class ComponentExecution:
     exception: str | None = None  # exception path
     retriable: bool | None = None
     started_at: datetime | None = None  # doesn't reset on retries
-    finished_at: datetime | None = None  # last component's finished_at
+    finished_at: datetime | None = None
 
 
 class CrawlStatus(StrEnum):
