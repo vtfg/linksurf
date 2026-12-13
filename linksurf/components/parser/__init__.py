@@ -1,4 +1,5 @@
 import asyncio
+import re
 
 from linksurf.broker.base import Broker
 from linksurf.common.models import URL, Language, Link
@@ -19,6 +20,7 @@ from linksurf.components.parser.extractors.html import (
 from linksurf.components.parser.filters import LanguageFilter
 from linksurf.components.parser.middlewares import LanguageMiddleware
 from linksurf.logger import Logger
+from linksurf.observability import metrics
 from linksurf.services import Services, BlobStorage, Cache
 
 
@@ -93,7 +95,17 @@ class Parser(ConsumerComponent):
 
         payload.content.extracted = extracted
 
+        if extracted:
+            metrics.pipeline.labels("parsed").inc()
+
         proceed, error = await self.filter(payload)
+
+        language = payload.get_metadata("language")
+
+        if not isinstance(language, str) or not re.fullmatch("[a-z]{2}", language):
+            language = "unknown"
+
+        metrics.content_languages.labels(language).inc()
 
         # currently the extracted text is only used for language filtering
         # no point in saving to the database
@@ -116,6 +128,8 @@ class Parser(ConsumerComponent):
     async def _filter_and_publish_links(self, payload: Payload, links: list[Link]):
         if not isinstance(links, list):
             return
+
+        metrics.content_links.observe(sum(isinstance(link, Link) for link in links))
 
         current_url = payload.url.address
 

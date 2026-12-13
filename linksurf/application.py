@@ -22,13 +22,13 @@ from linksurf.components.frontier import Frontier
 from linksurf.components.parser import Parser
 from linksurf.components.storage import Storage
 from linksurf.events.bus import EventBus
-from linksurf.events.listeners import Listener, BetterStackListener
+from linksurf.events.listeners import Listener
 from linksurf.events.listeners import LoggingListener
-from linksurf.extensions import Extension, VisualizationExtension
+from linksurf.extensions.base import Extension
+from linksurf.extensions.metrics import MetricsExtension
 from linksurf.logger import Logger
 from linksurf.services import Services
 from linksurf.services.lock import LockAcquisitionError
-from linksurf.utils.env import get_env
 from linksurf.worker import Worker
 
 
@@ -109,13 +109,10 @@ class Linksurf:
         ]
         self.listeners: list[Listener] = [
             LoggingListener(),
-            BetterStackListener(
-                source_token=get_env("BETTERSTACK_SOURCE_TOKEN"),
-                host=get_env("BETTERSTACK_HOST")
-            )
         ]
         self.extensions: list[Extension] = [
-            VisualizationExtension(self, self.settings, self.services),
+            # VisualizationExtension(self, self.settings, self.services),
+            MetricsExtension(self, self.settings, self.services),
         ]
 
         self.worker = Worker(
@@ -181,8 +178,15 @@ class Linksurf:
 
         Logger().info("extensions.start", extensions=[type(extension).__name__ for extension in self.extensions])
 
-        for extension in self.extensions:
-            await extension.on_start()
+        try:
+            for extension in self.extensions:
+                await extension.on_start()
+        except Exception:
+            Logger().exception("extension.error", error="Extension startup failed.")
+
+            await self.shutdown()
+
+            return
 
         try:
             await self.worker.on_start()
@@ -202,8 +206,15 @@ class Linksurf:
 
             return
 
-        for component in self.components:
-            await component.on_start(self.settings, self.services)
+        try:
+            for component in self.components:
+                await component.on_start(self.settings, self.services)
+        except Exception:
+            Logger().exception("component.error", error="Component startup failed.")
+
+            await self.shutdown()
+
+            return
 
         await self.seed(seed.urls)
 
@@ -257,14 +268,6 @@ class Linksurf:
 
             self._coordination_task = None
 
-        for extension in self.extensions:
-            try:
-                await extension.on_stop()
-            except:
-                Logger().exception("extension.error", error="Extension stop failed.")
-            else:
-                Logger().info("extension.stop", extension=type(extension).__name__)
-
         for component in self.components:
             try:
                 await component.on_stop()
@@ -288,6 +291,14 @@ class Linksurf:
 
         if self.services.ready:
             await self.services.disconnect()
+
+        for extension in self.extensions:
+            try:
+                await extension.on_stop()
+            except:
+                Logger().exception("extension.error", error="Extension stop failed.")
+            else:
+                Logger().info("extension.stop", extension=type(extension).__name__)
 
         Logger().info("application.stop")
 

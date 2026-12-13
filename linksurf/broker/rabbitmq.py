@@ -49,6 +49,10 @@ class RabbitMQBroker(Broker):
         if self.connection and not self.connection.is_closed:
             await self.connection.close()
 
+        self.connection = None
+        self.channel = None
+        self.exchange = None
+
     async def seed(self, topic: str, data: Any):
         await self.publish(topic, data, MAX_QUEUE_PRIORITY)
 

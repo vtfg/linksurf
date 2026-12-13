@@ -1,16 +1,22 @@
 import asyncio
 import time
-from asyncio import sleep, Lock, Queue
-from datetime import datetime, timezone, timedelta
+from asyncio import Lock, Queue, sleep
+from contextvars import Context
+from datetime import datetime, timedelta, timezone
 from typing import cast
 
-from linksurf.common.models import BucketModel, BucketState
-from linksurf.common.models import HTTPResponse, URL
+from linksurf.common.models import BucketModel, BucketState, HTTPResponse
 from linksurf.common.payload import Payload
 from linksurf.logger import Logger
-from linksurf.services import Services, Cache, Database
+from linksurf.observability import metrics
+from linksurf.services import Cache, Database, Services
 from linksurf.services.cache import ONE_DAY_IN_SECONDS
-from linksurf.services.fetcher import ConnectError, ConnectTimeoutError, ReadError, ReadTimeoutError
+from linksurf.services.fetcher import (
+    ConnectError,
+    ConnectTimeoutError,
+    ReadError,
+    ReadTimeoutError,
+)
 from linksurf.utils.hashing import bucketize
 
 DEFAULT_DOMAIN_DELAY = 1.0  # seconds
@@ -152,7 +158,11 @@ class BackQueue:
         if domain not in self.queues:
             self.queues[domain] = Queue()
 
+        payload.enqueued_at = time.monotonic()
+
         await self.queues[domain].put(payload)
+
+        self.update_metrics()
 
         if domain not in self.locks:
             self.locks[domain] = Lock()
@@ -200,6 +210,8 @@ class BackQueue:
                         self.release_times[domain] = now + DEFAULT_DOMAIN_DELAY
 
                         payload = await queue.get()
+                        metrics.queue_wait.observe(time.monotonic() - payload.enqueued_at)
+                        self.update_metrics()
                         bucket = bucketize(domain)
                         self._in_flight_buckets[bucket] = self._in_flight_buckets.get(bucket, 0) + 1
 
@@ -208,7 +220,6 @@ class BackQueue:
                 # temporary log used to check how many and how much time the workers stay idle
                 # if higher than expected the MAX_ACTIVE_DOMAINS could be increased or new seeds from different domains added
                 # Logger().debug("back_queue.debug", message="No available domains.")
-
             await sleep(1)
 
     async def report(self, payload: Payload, response: HTTPResponse | None, exception: Exception | None = None) -> None:
@@ -252,7 +263,8 @@ class BackQueue:
             Logger().debug("back_queue.debug", message=f"Adjusted {domain} delay to {delay_seconds}s")
 
             if should_lock or self.queues[domain].empty():
-                asyncio.create_task(self._cleanup_domain(domain))
+                # Queue maintenance must not inherit the completed Downloader crawl.
+                asyncio.create_task(self._cleanup_domain(domain), context=Context())
         finally:
             await self.complete(payload)
 
@@ -294,6 +306,8 @@ class BackQueue:
                 self.release_times.pop(domain, None)
                 self.locks.pop(domain, None)
 
+                self.update_metrics()
+
         Logger().debug("back_queue.debug", message=f"Removed domain {domain}.")
 
         await self._enqueue_new_domain()
@@ -329,7 +343,6 @@ class BackQueue:
                                                                    limit=1)
 
             # Logger().debug("back_queue.debug", new=new_domains, excluded=excluded_domains, current=current_domains)
-
             if not new_domains:
                 return False
 
@@ -341,19 +354,17 @@ class BackQueue:
                 return False
 
             for url in urls:
-                # fresh Payload because these URLs have never been crawled
-                payload = Payload(
-                    url=URL(url.address),
-                    priority=url.priority,
-                    correlation_id=url.correlation_id,
-                    discovered_at=url.discovered_at,
-                )
+                payload = Payload.from_dict(url.pending)
 
                 await self.put(payload)
 
             Logger().debug("back_queue.debug", message=f"Enqueueing {domain} with {len(urls)} URLs.")
 
             return True
+
+    def update_metrics(self) -> None:
+        metrics.queue_depth.set(sum(queue.qsize() for queue in self.queues.values()))
+        metrics.active_domains.set(len(self.queues))
 
     def _bucket_has_work(self, bucket: int) -> bool:
         if self._in_flight_buckets.get(bucket, 0) > 0:

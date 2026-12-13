@@ -24,6 +24,7 @@ class Payload:
             correlation_id: str | None = None,
             crawl_id: str | None = None,
             discovered_at: datetime | None = None,
+            crawl_started_at: datetime | None = None,
     ):
         if metadata is None:
             metadata = {}
@@ -40,10 +41,15 @@ class Payload:
         self._metadata = metadata
         self.correlation_id = correlation_id or uuid4().hex
         self.crawl_id = crawl_id
+        self.crawl_started_at = crawl_started_at
         self.discovered_at = discovered_at or datetime.now(timezone.utc)
 
+        # not serialized
+        self.execution_started_at: datetime | None = None
+        self.enqueued_at: float | None = None
+        self.admitted = False
+
         # TODO: Remove this workaround
-        # in-memory only, never serialized
         # tracks if this Payload was handed onward to the next pipeline stage
         # must be set explicitly before publishing to another component
         # used inside the Component's execution saving logic
@@ -73,6 +79,7 @@ class Payload:
             "metadata": self._metadata,
             "correlation_id": self.correlation_id,
             "crawl_id": self.crawl_id,
+            "crawl_started_at": self.crawl_started_at.isoformat() if self.crawl_started_at else None,
             "discovered_at": self.discovered_at.isoformat(),
         }
 
@@ -82,6 +89,7 @@ class Payload:
         request = data.get("request")
         response = data.get("response")
         discovered_at = data.get("discovered_at")
+        crawl_started_at = data.get("crawl_started_at")
 
         return cls(
             url=URL(data["url"]),
@@ -98,5 +106,6 @@ class Payload:
             metadata=data.get("metadata", {}),
             correlation_id=data.get("correlation_id"),
             crawl_id=data.get("crawl_id"),
+            crawl_started_at=datetime.fromisoformat(crawl_started_at) if crawl_started_at else None,
             discovered_at=datetime.fromisoformat(str(discovered_at)) if discovered_at else datetime.now(timezone.utc),
         )

@@ -1,0 +1,3039 @@
+{
+  "uid": "linksurf",
+  "title": "Linksurf",
+  "schemaVersion": 39,
+  "version": 8,
+  "refresh": "1m",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "linksurf"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Workers",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 4,
+      "title": "Workers up",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(up{job=\"linksurf\",environment=~\"$environment\"})",
+          "refId": "A",
+          "legendFormat": "Workers up"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#F2495C",
+                "value": null
+              },
+              {
+                "color": "#73BF69",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "Ready / draining workers",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (state) (linksurf_worker_state{job=\"linksurf\",environment=~\"$environment\"})",
+          "refId": "A",
+          "legendFormat": "{{state}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^ready$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^draining$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "title": "Owned buckets",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "linksurf_worker_owned_buckets{job=\"linksurf\",environment=~\"$environment\"}",
+          "refId": "A",
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "title": "Event loop lag",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "linksurf_event_loop_lag_seconds{job=\"linksurf\",environment=~\"$environment\"}",
+          "refId": "A",
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "title": "Process resident memory",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "process_resident_memory_bytes{job=\"linksurf\",environment=~\"$environment\"}",
+          "refId": "A",
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "title": "Process CPU cores",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "rate(process_cpu_seconds_total{job=\"linksurf\",environment=~\"$environment\"}[5m])",
+          "refId": "A",
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "title": "Crawl progress",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "title": "Completed crawls / second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (rate(linksurf_crawl_completions_total{job=\"linksurf\",environment=~\"$environment\"}[5m]))",
+          "refId": "A",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )(success|succeeded)$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )(error|errored)$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2495C"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )(rejected|skipped)$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )duplicate$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B877D9"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )redirected$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )cancelled$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "title": "Crawl success fraction",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(linksurf_crawl_completions_total{job=\"linksurf\",environment=~\"$environment\",outcome=\"succeeded\"}[5m])) / sum(rate(linksurf_crawl_completions_total{job=\"linksurf\",environment=~\"$environment\"}[5m]))",
+          "refId": "A",
+          "legendFormat": "Crawl success fraction"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#73BF69"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Durable pending URLs",
+      "description": "URLs waiting in MongoDB for Downloader, including locally buffered work.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "max(linksurf_pending_urls{job=\"linksurf\",environment=~\"$environment\"})",
+          "legendFormat": "Pending URLs",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "id": 11
+    },
+    {
+      "title": "Oldest durable pending crawl",
+      "description": "How long the oldest admitted URL has been waiting for Downloader.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "max(linksurf_pending_oldest_age_seconds{job=\"linksurf\",environment=~\"$environment\"})",
+          "legendFormat": "Oldest pending age",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "id": 12
+    },
+    {
+      "title": "End-to-end crawl duration",
+      "description": "Time from admission to completion, including queueing and all components.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(linksurf_crawl_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])) / sum(rate(linksurf_crawl_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
+          "legendFormat": "Average",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(linksurf_crawl_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
+          "legendFormat": "p95",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "id": 13
+    },
+    {
+      "title": "Pipeline funnel",
+      "description": "Discovery, admission, download, parsing and storage event counts over the selected time range.",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (stage) (increase(linksurf_pipeline_urls_total{job=\"linksurf\",environment=~\"$environment\"}[$__range]))",
+          "legendFormat": "{{stage}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "id": 14
+    },
+    {
+      "title": "Duplicate and rejection percentages",
+      "description": "Duplicate and rejected attempts as a percentage of all completed attempts.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (component,outcome) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",outcome=~\"duplicate|rejected\"}[$__rate_interval])) / ignoring (outcome) group_left () (sum by (component) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])) > 0)",
+          "legendFormat": "{{component}} \u00b7 {{outcome}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )(success|succeeded)$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )(error|errored)$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2495C"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )(rejected|skipped)$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )duplicate$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B877D9"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )redirected$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/(^| \u00b7 )cancelled$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8E8E8E"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "id": 15
+    },
+    {
+      "title": "Backlog snapshot age",
+      "description": "Time since the last successful backlog update.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "clamp_min(time() - max(linksurf_backlog_last_collected_timestamp_seconds{job=\"linksurf\",environment=~\"$environment\"}), 0)",
+          "legendFormat": "Since last collection",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#73BF69",
+                "value": null
+              },
+              {
+                "color": "#FF9830",
+                "value": 60
+              },
+              {
+                "color": "#F2495C",
+                "value": 120
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "id": 16
+    },
+    {
+      "id": 17,
+      "title": "Components",
+      "type": "row",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 18,
+          "title": "Completed runs by component and outcome",
+          "description": "Completed attempt counts by component and outcome over the selected time range.",
+          "type": "bargauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 59,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component,outcome) (increase(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__range]))",
+              "refId": "A",
+              "legendFormat": "{{component}} \u00b7 {{outcome}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0,
+              "decimals": 0
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(success|succeeded)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#73BF69"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(error|errored)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(rejected|skipped)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )duplicate$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#B877D9"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )redirected$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )cancelled$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#8E8E8E"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          }
+        },
+        {
+          "id": 19,
+          "title": "Average execution time per component",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 59,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component) (rate(linksurf_component_executions_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])) / sum by (component) (rate(linksurf_component_executions_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
+              "refId": "A",
+              "legendFormat": "{{component}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          },
+          "description": "Average attempt duration across workers and all outcomes."
+        },
+        {
+          "id": 20,
+          "title": "Completed attempts / second",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 67,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component,outcome) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
+              "refId": "A",
+              "legendFormat": "{{component}} \u00b7 {{outcome}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(success|succeeded)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#73BF69"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(error|errored)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(rejected|skipped)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )duplicate$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#B877D9"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )redirected$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )cancelled$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#8E8E8E"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": 21,
+          "title": "Error fraction",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 67,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",outcome=\"error\"}[$__rate_interval])) / sum by (component) (rate(linksurf_component_executions_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
+              "refId": "A",
+              "legendFormat": "{{component}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#F2495C"
+              }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 22,
+          "title": "Rule result rate",
+          "description": "Pass, rejection, error and cancellation percentages for each rule.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 75,
+            "w": 24,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component,executor,outcome) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"rule\"}[$__rate_interval])) / ignoring (outcome) group_left () (sum by (component,executor) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"rule\"}[$__rate_interval])) > 0)",
+              "refId": "A",
+              "legendFormat": "{{component}} \u00b7 {{executor}} \u00b7 {{outcome}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "min": 0,
+              "max": 1
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(success|succeeded)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#73BF69"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(error|errored)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(rejected|skipped)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )duplicate$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#B877D9"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )redirected$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )cancelled$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#8E8E8E"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 23,
+          "title": "Middleware result rate",
+          "description": "Success, error and cancellation percentages for each middleware.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 83,
+            "w": 24,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component,executor,outcome) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"middleware\"}[$__rate_interval])) / ignoring (outcome) group_left () (sum by (component,executor) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"middleware\"}[$__rate_interval])) > 0)",
+              "refId": "A",
+              "legendFormat": "{{component}} \u00b7 {{executor}} \u00b7 {{outcome}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "min": 0,
+              "max": 1
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(success|succeeded)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#73BF69"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(error|errored)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(rejected|skipped)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )duplicate$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#B877D9"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )redirected$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )cancelled$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#8E8E8E"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 24,
+          "title": "Filter result rate",
+          "description": "Pass, rejection, error and cancellation percentages for each filter.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 91,
+            "w": 24,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component,executor,outcome) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"filter\"}[$__rate_interval])) / ignoring (outcome) group_left () (sum by (component,executor) (rate(linksurf_executor_results_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",kind=\"filter\"}[$__rate_interval])) > 0)",
+              "refId": "A",
+              "legendFormat": "{{component}} \u00b7 {{executor}} \u00b7 {{outcome}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "min": 0,
+              "max": 1
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(success|succeeded)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#73BF69"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(error|errored)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(rejected|skipped)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )duplicate$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#B877D9"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )redirected$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )cancelled$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#8E8E8E"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 25,
+          "title": "p95 duration",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 99,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "histogram_quantile(0.95, sum by (le,component) (rate(linksurf_component_executions_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])))",
+              "refId": "A",
+              "legendFormat": "{{component}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 26,
+          "title": "In flight",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 99,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component) (linksurf_component_in_flight{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"})",
+              "refId": "A",
+              "legendFormat": "{{component}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 27,
+          "title": "Seconds since last completion",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 107,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "time() - max by (component) (linksurf_component_executions_last_completed_timestamp_seconds{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"})",
+              "refId": "A",
+              "legendFormat": "{{component}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "title": "HTTP and queues",
+      "type": "row",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 59,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 29,
+          "title": "Request count per component",
+          "description": "Request counts over the selected time range, including failures. Excludes IPinfo.",
+          "type": "bargauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 60,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component) (increase(linksurf_http_requests_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__range]))",
+              "refId": "A",
+              "legendFormat": "{{component}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0,
+              "decimals": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#5794F2"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          }
+        },
+        {
+          "id": 30,
+          "title": "Average request duration",
+          "description": "Average request duration, including redirects and failures. Excludes IPinfo.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 60,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component) (rate(linksurf_http_requests_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])) / sum by (component) (rate(linksurf_http_requests_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
+              "refId": "A",
+              "legendFormat": "{{component}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 31,
+          "title": "Outbound requests / second",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 68,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component,status_class,error_category) (rate(linksurf_http_requests_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
+              "refId": "A",
+              "legendFormat": "{{component}} \u00b7 {{status_class}} \u00b7 {{error_category}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 1xx \u00b7 none$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 2xx \u00b7 none$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#73BF69"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 3xx \u00b7 none$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 4xx \u00b7 none$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 5xx \u00b7 none$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 error$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 cancelled$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#8E8E8E"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": 32,
+          "title": "HTTP response status codes per component",
+          "description": "Responses per second by component and final HTTP status code.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 68,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component,status_code) (rate(linksurf_http_requests_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",status_code=~\"[1-5][0-9][0-9]\"}[$__rate_interval]))",
+              "refId": "A",
+              "legendFormat": "{{component}} \u00b7 {{status_code}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "min": 0
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 1[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 2[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#73BF69"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 3[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 4[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 5[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 53,
+          "title": "HTTP response status codes",
+          "description": "Response counts by final HTTP status code across all components for the selected time range.",
+          "type": "bargauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 76,
+            "w": 24,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (status_code) (increase(linksurf_http_requests_total{job=\"linksurf\",environment=~\"$environment\",status_code=~\"[1-5][0-9][0-9]\"}[$__range]))",
+              "refId": "A",
+              "legendFormat": "{{status_code}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0,
+              "decimals": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#5794F2"
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/^1[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/^2[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#73BF69"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/^3[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/^4[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/^5[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          }
+        },
+        {
+          "id": 33,
+          "title": "HTTP p95 duration",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 84,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "histogram_quantile(0.95, sum by (le,component) (rate(linksurf_http_requests_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])))",
+              "refId": "A",
+              "legendFormat": "{{component}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 34,
+          "title": "Downloaded bytes / second",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 84,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component) (rate(linksurf_download_bytes_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
+              "refId": "A",
+              "legendFormat": "{{component}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 35,
+          "title": "Local queued items",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 92,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum(linksurf_queue_items{job=\"linksurf\",environment=~\"$environment\"})",
+              "refId": "A",
+              "legendFormat": "Local queued items"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 36,
+          "title": "Local queue p95 wait",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 92,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(linksurf_queue_items_wait_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
+              "refId": "A",
+              "legendFormat": "Local queue p95 wait"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 37,
+          "title": "Active domains",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 100,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum(linksurf_active_domains{job=\"linksurf\",environment=~\"$environment\"})",
+              "refId": "A",
+              "legendFormat": "Active domains"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "title": "403 / 429 / 503 response percentages",
+          "description": "403, 429 and 503 responses as a percentage of all HTTP responses.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 108,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (component,status_code) (rate(linksurf_http_requests_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",status_code=~\"403|429|503\"}[$__rate_interval])) / ignoring (status_code) group_left () (sum by (component) (rate(linksurf_http_requests_total{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\",status_code=~\"[1-5][0-9][0-9]\"}[$__rate_interval])) > 0)",
+              "legendFormat": "{{component}} \u00b7 {{status_code}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "min": 0,
+              "max": 1
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 1[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 2[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#73BF69"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 3[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 4[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/ \u00b7 5[0-9]{2}$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "id": 38
+        },
+        {
+          "title": "Network failures by cause",
+          "description": "HTTP and DNS probe failures by cause, excluding IPinfo and cancellations.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 108,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (source,category) (rate(linksurf_network_failures_total{job=\"linksurf\",environment=~\"$environment\",category!=\"cancelled\"}[$__rate_interval]))",
+              "legendFormat": "{{source}} \u00b7 {{category}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "min": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#F2495C"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "id": 39
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "title": "Content",
+      "type": "row",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 60,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "title": "Response body size",
+          "description": "Average and p95 page response sizes, including error and redirect responses.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 61,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum(rate(linksurf_content_size_bytes_sum{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])) / sum(rate(linksurf_content_size_bytes_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
+              "legendFormat": "Average",
+              "refId": "A"
+            },
+            {
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(linksurf_content_size_bytes_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
+              "legendFormat": "p95",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "id": 41
+        },
+        {
+          "title": "Response MIME types",
+          "description": "Downloaded response counts by MIME type; unsupported types appear as unknown.",
+          "type": "bargauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 61,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (mime_type) (increase(linksurf_content_types_total{job=\"linksurf\",environment=~\"$environment\"}[$__range]))",
+              "legendFormat": "{{mime_type}}",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#5794F2"
+              },
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "id": 42
+        },
+        {
+          "title": "Detected content languages",
+          "description": "Parsed page counts by language, including pages rejected by language filters.",
+          "type": "bargauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 69,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (language) (increase(linksurf_content_languages_total{job=\"linksurf\",environment=~\"$environment\"}[$__range]))",
+              "legendFormat": "{{language}}",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#5794F2"
+              },
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "id": 43
+        },
+        {
+          "title": "Links extracted per page",
+          "description": "Average and p95 link counts before deduplication and filtering.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 69,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum(rate(linksurf_content_links_sum{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])) / sum(rate(linksurf_content_links_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
+              "legendFormat": "Average",
+              "refId": "A"
+            },
+            {
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(linksurf_content_links_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
+              "legendFormat": "p95",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "id": 44
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "title": "Storage writes",
+      "type": "row",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 61,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "title": "Critical writes by outcome",
+          "description": "Database admission, crawl updates and object uploads by outcome.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 62,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (service,operation,outcome) (rate(linksurf_storage_writes_total{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
+              "legendFormat": "{{service}} \u00b7 {{operation}} \u00b7 {{outcome}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "min": 0
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(success|succeeded)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#73BF69"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(error|errored)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#F2495C"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )(rejected|skipped)$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#FF9830"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )duplicate$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#B877D9"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )redirected$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#5794F2"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(^| \u00b7 )cancelled$/"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "#8E8E8E"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "id": 46
+        },
+        {
+          "title": "Critical write latency",
+          "description": "Average and p95 write durations, including failed and cancelled operations.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 62,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (service,operation) (rate(linksurf_storage_writes_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])) / sum by (service,operation) (rate(linksurf_storage_writes_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
+              "legendFormat": "{{service}} \u00b7 {{operation}} \u00b7 average",
+              "refId": "A"
+            },
+            {
+              "expr": "histogram_quantile(0.95, sum by (le,service,operation) (rate(linksurf_storage_writes_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
+              "legendFormat": "{{service}} \u00b7 {{operation}} \u00b7 p95",
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "id": 47
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "title": "Telemetry delivery",
+      "type": "row",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 62,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 49,
+          "title": "Remote write pending samples",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 63,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "prometheus_remote_storage_samples_pending{job=\"linksurf-alloy\",environment=~\"$environment\"}",
+              "refId": "A",
+              "legendFormat": "Remote write pending samples"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 50,
+          "title": "Remote write active series",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 63,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "prometheus_remote_write_wal_storage_active_series{job=\"linksurf-alloy\",environment=~\"$environment\"}",
+              "refId": "A",
+              "legendFormat": "Remote write active series"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 51,
+          "title": "Collector dropped log entries / second",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 71,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum(rate(loki_write_dropped_entries_total{job=\"linksurf-alloy\",environment=~\"$environment\"}[5m])) or (0 * (sum(up{job=\"linksurf-alloy\",environment=~\"$environment\"}) > 0))",
+              "refId": "A",
+              "legendFormat": "Collector dropped log entries / second"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#F2495C"
+              }
+            },
+            "overrides": []
+          },
+          "description": "Log entries discarded during delivery. Shows zero when the collector is healthy and no drops are recorded."
+        },
+        {
+          "id": 52,
+          "title": "Collector health",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 71,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "up{job=\"linksurf-alloy\",environment=~\"$environment\"}",
+              "refId": "A",
+              "legendFormat": "Collector health",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "#F2495C",
+                    "value": null
+                  },
+                  {
+                    "color": "#73BF69",
+                    "value": 1
+                  }
+                ]
+              },
+              "min": 0,
+              "max": 1,
+              "noValue": "No data",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "Down",
+                      "color": "#F2495C",
+                      "index": 0
+                    },
+                    "1": {
+                      "text": "Healthy",
+                      "color": "#73BF69",
+                      "index": 1
+                    }
+                  }
+                }
+              ]
+            },
+            "overrides": []
+          },
+          "description": "Current collector scrape status.",
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "background",
+            "graphMode": "none",
+            "justifyMode": "auto"
+          }
+        }
+      ]
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "metrics",
+        "type": "datasource",
+        "query": "prometheus"
+      },
+      {
+        "name": "logs",
+        "type": "datasource",
+        "query": "loki"
+      },
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$metrics"
+        },
+        "query": "label_values(up{job=\"linksurf\"}, environment)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "component",
+        "label": "Component",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$metrics"
+        },
+        "query": "label_values(linksurf_component_executions_total, component)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "Logs",
+      "type": "link",
+      "url": "/explore?left=%7B%22datasource%22%3A%22${logs:raw}%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22expr%22%3A%22%7Bjob%3D%5C%22linksurf%5C%22%7D%20%7C%20json%22%7D%5D%7D",
+      "targetBlank": true
+    }
+  ]
+}

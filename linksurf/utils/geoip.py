@@ -28,7 +28,7 @@ class IPInfoClient:
 
         request = HTTPRequest(
             url=f"https://api.ipinfo.io/lite/{ip}/country_code?token={self._token}",
-            metadata=HTTPRequestMetadata(correlation_id=correlation_id, component=component),
+            metadata=HTTPRequestMetadata(correlation_id=correlation_id, component=component, observe=False),
         )
 
         response = await self._fetcher.http(request)

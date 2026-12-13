@@ -86,6 +86,7 @@ class HTTPRequestSummary:
 class HTTPRequestMetadata:
     correlation_id: str
     component: str
+    observe: bool = True
 
 
 @dataclass()
@@ -226,6 +227,7 @@ class ComponentExecution:
     deduplicator: str | None
     middlewares: list[str]
     filters: list[str]
+    outcome: str | None = None
     retries: int = 0
     # seen: bool | None -> future: response from Deduplicator (?!)
     error: str | None = None
@@ -309,7 +311,7 @@ class Crawl:
     redirects: list[Redirect] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))  # first component's started_at
-    finished_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))  # last component's finished_at
+    finished_at: datetime | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Crawl:

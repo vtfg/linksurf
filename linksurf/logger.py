@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import site
+import sys
 from typing import Any
 
 import structlog
@@ -17,20 +18,30 @@ class Logger:
         return cls._instance
 
     def _setup(self) -> None:
-        site_packages = site.getsitepackages()
+        processors = [
+            structlog.stdlib.add_log_level,
+            structlog.processors.TimeStamper("iso", utc=True),
+        ]
 
-        structlog.configure(
-            processors=[
-                structlog.stdlib.add_log_level,
-                structlog.processors.TimeStamper("iso", utc=True),
+        if sys.stdout.isatty():
+            processors.append(
                 structlog.dev.ConsoleRenderer(
                     exception_formatter=structlog.dev.RichTracebackFormatter(
                         show_locals=True,
                         max_frames=2,
-                        suppress=site_packages
+                        suppress=site.getsitepackages(),
                     ),
-                ),
-            ],
+                )
+            )
+        else:
+            processors.extend([
+                structlog.processors.format_exc_info,
+                structlog.processors.JSONRenderer(),
+            ])
+
+        structlog.configure(
+            processors=processors,
+            logger_factory=structlog.PrintLoggerFactory(),
         )
 
         self._log = structlog.get_logger()

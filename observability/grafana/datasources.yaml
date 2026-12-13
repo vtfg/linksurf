@@ -1,0 +1,8 @@
+# Merge these settings into existing Grafana Cloud data sources. Replace UIDs.
+apiVersion: 1
+datasources:
+  - name: Linksurf logs
+    uid: linksurf-logs
+    type: loki
+    access: proxy
+    url: ${LOKI_QUERY_URL}

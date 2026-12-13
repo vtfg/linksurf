@@ -1,4 +1,5 @@
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -7,6 +8,7 @@ from linksurf.common.payload import Payload
 from linksurf.common.types import Error
 from linksurf.components.base import Component, RuleResponse, MiddlewareResponse, FilterResponse, PrioritizerResponse, \
     ConsumerComponent, LooperComponent
+from linksurf.observability import Outcome, current_observation
 from tests.fakes.broker import FakeBroker
 from tests.fakes.executors import FakeRule, FakeDeduplicator, FakeMiddleware, FakeFilter, FakePrioritizer
 
@@ -14,6 +16,137 @@ from tests.fakes.executors import FakeRule, FakeDeduplicator, FakeMiddleware, Fa
 # TODO: Add tests for the _save_execution function
 
 class TestBaseComponent:
+    @pytest.mark.parametrize("outcome", [Outcome.REJECTED, Outcome.DUPLICATE, Outcome.ERROR])
+    async def test_unadmitted_frontier_attempts_only_count_component_outcomes(self, metrics, listener, outcome):
+        component = Component(FakeBroker())
+        component.NAME = "Frontier"
+        component.database = AsyncMock()
+        payload = Payload(URL("https://example.com"), crawl_id="unadmitted-crawl")
+
+        async def process(payload):
+            current_observation().set_outcome(outcome)
+
+            if outcome == Outcome.ERROR:
+                return Error("Admission failed")
+
+        await component.run(payload, process)
+
+        assert metrics.registry.get_sample_value(
+            "linksurf_component_executions_total", {"component": "Frontier", "outcome": outcome.value},
+        ) == 1
+        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "skipped"}) == 0
+        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "errored"}) == 0
+        component.database.update_crawl.assert_not_awaited()
+
+    async def test_configured_component_and_executor_outcomes_start_at_zero(self, metrics, settings, services):
+        component = Component(FakeBroker())
+        component.rules = [FakeRule()]
+        component.middlewares = [FakeMiddleware()]
+        component.filters = [FakeFilter()]
+
+        await component.on_start(settings, services)
+        await component.on_start(settings, services)
+
+        for outcome in Outcome:
+            assert metrics.registry.get_sample_value(
+                "linksurf_component_executions_total", {"component": component.NAME, "outcome": outcome.value},
+            ) == 0
+
+        for kind, executor, outcomes in (
+            ("rule", "FakeRule", ("success", "rejected", "error", "cancelled")),
+            ("middleware", "FakeMiddleware", ("success", "error", "cancelled")),
+            ("filter", "FakeFilter", ("success", "rejected", "error", "cancelled")),
+        ):
+            for outcome in outcomes:
+                assert metrics.registry.get_sample_value("linksurf_executor_results_total", {
+                    "component": component.NAME, "kind": kind, "executor": executor, "outcome": outcome,
+                }) == 0
+
+    async def test_crawl_duration_survives_delivery_and_is_only_counted_on_completion(self, metrics, listener):
+        import json
+        from datetime import datetime, timedelta, timezone
+
+        component = Component(FakeBroker())
+        component.NAME = "Storage"
+        component.FINAL = True
+        component.database = AsyncMock()
+        component.database.update_crawl.return_value = True
+        admitted_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        original = Payload(URL("https://example.com"), crawl_id="crawl", crawl_started_at=admitted_at)
+        payload = Payload.from_dict(json.loads(json.dumps(original.to_dict())))
+
+        async def store(payload):
+            return None
+
+        await component.run(payload, store)
+
+        assert payload.crawl_started_at == admitted_at
+        labels = {"outcome": "succeeded"}
+        assert metrics.registry.get_sample_value("linksurf_crawl_duration_seconds_count", labels) == 1
+        assert 300 <= metrics.registry.get_sample_value("linksurf_crawl_duration_seconds_sum", labels) < 302
+        assert metrics.registry.get_sample_value("linksurf_pipeline_urls_total", {"stage": "stored"}) == 1
+
+        component.database.update_crawl.return_value = False
+        await component.run(payload, store)
+
+        assert metrics.registry.get_sample_value("linksurf_crawl_duration_seconds_count", labels) == 1
+        assert metrics.registry.get_sample_value("linksurf_pipeline_urls_total", {"stage": "stored"}) == 1
+
+    @pytest.mark.parametrize("kind,attribute,method,executor_type,response_type", [
+        ("rule", "rules", "rule", FakeRule, RuleResponse),
+        ("middleware", "middlewares", "enrich", FakeMiddleware, MiddlewareResponse),
+        ("filter", "filters", "filter", FakeFilter, FilterResponse),
+    ])
+    @pytest.mark.parametrize("result", ["success", "rejected", "returned_error", "raised_error", "cancelled"])
+    async def test_records_executor_result_once(
+            self, metrics, listener, kind, attribute, method, executor_type, response_type, result,
+    ):
+        class FakeComponent(Component):
+            pass
+
+        component = FakeComponent(FakeBroker())
+        executor = executor_type()
+        setattr(component, attribute, [executor])
+        payload = Payload(URL("https://example.com"))
+        error = Error("Failed") if result == "returned_error" else None
+        data = payload if kind == "middleware" else result != "rejected"
+        response = response_type(data, error)
+
+        if result in {"raised_error", "cancelled"}:
+            failure = asyncio.CancelledError() if result == "cancelled" else ValueError("Failed")
+            executor.mock(failure)
+
+            with pytest.raises(type(failure)) as caught:
+                await getattr(component, method)(payload)
+
+            assert caught.value is failure
+        else:
+            executor.mock(response)
+            actual = await getattr(component, method)(payload)
+
+            if kind == "middleware":
+                assert actual is error
+            else:
+                assert actual == (data if error is None else None, error)
+
+        outcome = "success"
+
+        if result in {"returned_error", "raised_error"}:
+            outcome = "error"
+        elif result == "cancelled":
+            outcome = "cancelled"
+        elif result == "rejected" and kind != "middleware":
+            outcome = "rejected"
+
+        labels = {
+            "component": "FakeComponent",
+            "kind": kind,
+            "executor": executor_type.__name__,
+            "outcome": outcome,
+        }
+        assert metrics.registry.get_sample_value("linksurf_executor_results_total", labels) == 1
+        assert executor.executions == [payload]
+
     def test_initializes_with_default_elements(self):
         class FakeComponent(Component):
             pass
@@ -357,6 +490,34 @@ class TestBaseComponent:
             "component.publish": 2,
         }
         assert broker.messages.get("topic") == [(payload1, 1), (payload2, 2), (payload3, 3)]
+
+    async def test_returned_errors_and_cancelled_attempts_are_persisted(self, metrics):
+        component = Component(FakeBroker())
+        component.NAME = "Parser"
+        component.database = AsyncMock()
+        payload = Payload(URL("https://example.com"), crawl_id="scheduled-crawl")
+
+        async def failure(payload):
+            return Error("returned failure")
+
+        await component.run(payload, failure)
+
+        execution = component.database.update_crawl.call_args.args[1]
+        assert execution.outcome == "error"
+        assert execution.error == "returned failure"
+        assert component.database.update_crawl.call_args.args[2]["status"] == "errored"
+
+        payload.retrying = True
+
+        async def cancellation(payload):
+            raise asyncio.CancelledError()
+
+        with pytest.raises(asyncio.CancelledError):
+            await component.run(payload, cancellation)
+
+        assert payload.crawl_id == "scheduled-crawl"
+        assert component.database.update_crawl.call_args.args[1].outcome == "cancelled"
+        assert metrics.registry.get_sample_value("linksurf_component_in_flight", {"component": "Parser"}) == 0
 
 
 class TestConsumerComponent:

@@ -2,16 +2,23 @@ import asyncio
 import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, NamedTuple, Awaitable
+from typing import Any, Awaitable, Callable, NamedTuple
 
 from linksurf.broker.base import Broker
 from linksurf.common.models import ComponentExecution, CrawlStatus
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
-from linksurf.common.types import Response, Error
+from linksurf.common.types import Error, Response
 from linksurf.events.bus import EventBus
 from linksurf.logger import Logger
-from linksurf.services import Services, Database
+from linksurf.observability import (
+    Observation,
+    Outcome,
+    current_observation,
+    metrics,
+    observe,
+)
+from linksurf.services import Database, Services
 
 
 class Executor:
@@ -120,6 +127,18 @@ class Component:
     async def on_start(self, settings: Settings, services: Services):
         self.database = services.database
 
+        for outcome in Outcome:
+            metrics.component_executions.labels(self.NAME, outcome.value)
+
+        for kind, executors, outcomes in (
+            ("rule", self.rules, (Outcome.SUCCESS, Outcome.REJECTED, Outcome.ERROR, Outcome.CANCELLED)),
+            ("middleware", self.middlewares, (Outcome.SUCCESS, Outcome.ERROR, Outcome.CANCELLED)),
+            ("filter", self.filters, (Outcome.SUCCESS, Outcome.REJECTED, Outcome.ERROR, Outcome.CANCELLED)),
+        ):
+            for executor in executors:
+                for outcome in outcomes:
+                    metrics.executor_results.labels(type(self).__name__, kind, type(executor).__name__, outcome.value)
+
         for rule in self.rules:
             await rule.on_start(settings, services)
 
@@ -157,7 +176,9 @@ class Component:
         """
 
         from linksurf.events import (
-            RuleStartEvent, RuleFinishEvent, RuleErrorEvent,
+            RuleErrorEvent,
+            RuleFinishEvent,
+            RuleStartEvent,
         )
 
         correlation_id = payload.correlation_id
@@ -170,7 +191,19 @@ class Component:
             await EventBus().emit(
                 RuleStartEvent(correlation_id=correlation_id, url=url, component=component_name, rule=rule_name))
 
-            response = await rule.execute(payload)
+            outcome = Outcome.ERROR
+
+            try:
+                response = await rule.execute(payload)
+
+                if response.error is None:
+                    outcome = Outcome.SUCCESS if response.data else Outcome.REJECTED
+            except asyncio.CancelledError:
+                outcome = Outcome.CANCELLED
+
+                raise
+            finally:
+                metrics.executor_results.labels(component_name, "rule", rule_name, outcome).inc()
 
             if response.error is not None:
                 await EventBus().emit(
@@ -185,6 +218,11 @@ class Component:
                                 passed=bool(response.data)))
 
             if not response.data:
+                observation = current_observation()
+
+                if observation is not None:
+                    observation.set_outcome(Outcome.REJECTED)
+
                 return False, None
 
         return True, None
@@ -199,14 +237,15 @@ class Component:
 
         if payload.deduplicated:
             # this payload was already deduplicated once; re-checking would only block its own retry
-
             Logger().debug("component.debug", component=self.NAME,
                            url=payload.url.address, message="Bypassing deduplication.")
 
             return False, None
 
         from linksurf.events import (
-            DeduplicatorStartEvent, DeduplicatorFinishEvent, DeduplicatorErrorEvent,
+            DeduplicatorErrorEvent,
+            DeduplicatorFinishEvent,
+            DeduplicatorStartEvent,
         )
 
         correlation_id = payload.correlation_id
@@ -228,6 +267,11 @@ class Component:
             return None, response.error
 
         if response.seen:
+            observation = current_observation()
+
+            if observation is not None:
+                observation.set_outcome(Outcome.DUPLICATE)
+
             await EventBus().emit(
                 DeduplicatorFinishEvent(correlation_id=correlation_id, url=url, component=component_name,
                                         deduplicator=deduplicator_name, seen=True))
@@ -260,7 +304,9 @@ class Component:
         """
 
         from linksurf.events import (
-            MiddlewareStartEvent, MiddlewareFinishEvent, MiddlewareErrorEvent,
+            MiddlewareErrorEvent,
+            MiddlewareFinishEvent,
+            MiddlewareStartEvent,
         )
 
         correlation_id = payload.correlation_id
@@ -274,7 +320,19 @@ class Component:
             await EventBus().emit(MiddlewareStartEvent(correlation_id=correlation_id, url=url, component=component_name,
                                                        middleware=middleware_name))
 
-            response = await middleware.execute(payload)
+            outcome = Outcome.ERROR
+
+            try:
+                response = await middleware.execute(payload)
+
+                if response.error is None:
+                    outcome = Outcome.SUCCESS
+            except asyncio.CancelledError:
+                outcome = Outcome.CANCELLED
+
+                raise
+            finally:
+                metrics.executor_results.labels(component_name, "middleware", middleware_name, outcome).inc()
 
             if response.error is not None:
                 await EventBus().emit(
@@ -300,7 +358,9 @@ class Component:
         """
 
         from linksurf.events import (
-            FilterStartEvent, FilterFinishEvent, FilterErrorEvent,
+            FilterErrorEvent,
+            FilterFinishEvent,
+            FilterStartEvent,
         )
 
         correlation_id = payload.correlation_id
@@ -318,7 +378,19 @@ class Component:
             await EventBus().emit(
                 FilterStartEvent(correlation_id=correlation_id, url=url, component=component_name, filter=filter_name))
 
-            response = await filter.execute(payload)
+            outcome = Outcome.ERROR
+
+            try:
+                response = await filter.execute(payload)
+
+                if response.error is None:
+                    outcome = Outcome.SUCCESS if response.data else Outcome.REJECTED
+            except asyncio.CancelledError:
+                outcome = Outcome.CANCELLED
+
+                raise
+            finally:
+                metrics.executor_results.labels(component_name, "filter", filter_name, outcome).inc()
 
             if response.error is not None:
                 await EventBus().emit(
@@ -334,6 +406,11 @@ class Component:
                                   passed=bool(response.data)))
 
             if not response.data:
+                observation = current_observation()
+
+                if observation is not None:
+                    observation.set_outcome(Outcome.REJECTED)
+
                 return False, None
 
         return True, None
@@ -347,7 +424,9 @@ class Component:
             raise Exception("Prioritizer not defined.")
 
         from linksurf.events import (
-            PrioritizerStartEvent, PrioritizerFinishEvent, PrioritizerErrorEvent,
+            PrioritizerErrorEvent,
+            PrioritizerFinishEvent,
+            PrioritizerStartEvent,
         )
 
         correlation_id = payload.correlation_id
@@ -394,6 +473,84 @@ class Component:
 
         return response.data, None
 
+    def create_execution(self, payload: Payload, started_at: datetime, observation: Observation) -> ComponentExecution:
+        return ComponentExecution(
+            component=self.NAME,
+            rules=[type(rule).__name__ for rule in self.rules],
+            deduplicator=type(self.deduplicator).__name__ if self.deduplicator else None,
+            middlewares=[type(middleware).__name__ for middleware in self.middlewares],
+            filters=[type(filter).__name__ for filter in self.filters],
+            retries=payload.retries,
+            started_at=started_at,
+            finished_at=datetime.now(timezone.utc),
+            outcome=observation.outcome.value,
+        )
+
+    async def run(self, payload: Payload, callback: Callable[..., Awaitable[Error | None]],
+                  *extra: Any, **event_fields: Any) -> Error | None:
+        """
+        Measure one component attempt and persist its execution result.
+        """
+        from linksurf.events import ComponentStartEvent, ComponentFinishEvent, ComponentErrorEvent
+
+        payload.published = False
+        payload.admitted = False
+
+        if payload.retrying:
+            payload.retries += 1
+
+        started_at = datetime.now(timezone.utc)
+        start_time = time.perf_counter()
+
+        with observe(self.NAME) as observation:
+            payload.execution_started_at = started_at
+            common = {
+                "correlation_id": payload.correlation_id,
+                "url": payload.url.address,
+                "component": self.NAME,
+                "retrying": payload.retrying,
+                "retries": payload.retries,
+            }
+
+            await EventBus().emit(ComponentStartEvent(**common, **event_fields))
+
+            error = None
+
+            try:
+                try:
+                    if payload.retrying and self.NAME not in {"Frontier", "Downloader"}:
+                        await self.database.activate_crawl(payload.url.hash, payload.crawl_id, retrying=True)
+
+                    error = await callback(payload, *extra)
+                except Exception as exception:
+                    error = Error("Uncaught error.", exception=exception, retriable=False, unexpected=True)
+
+                if error is not None:
+                    observation.set_outcome(Outcome.ERROR)
+
+                    await EventBus().emit(ComponentErrorEvent(
+                        **common,
+                        error=error.message,
+                        retriable=error.retriable,
+                        unexpected=error.unexpected,
+                        exception=error.exception,
+                    ))
+                else:
+                    duration_ms = (time.perf_counter() - start_time) * 1000
+
+                    await EventBus().emit(ComponentFinishEvent(**common, **event_fields, duration_ms=duration_ms))
+            except asyncio.CancelledError:
+                observation.outcome = Outcome.CANCELLED
+                error = Error("Execution cancelled.", retriable=True)
+
+                raise
+            finally:
+                execution = self.create_execution(payload, started_at, observation)
+
+                await self._save_execution(payload, execution, error)
+
+        return error
+
     async def publish(self, topic: str, data: Payload | list[Payload]) -> None:
         from linksurf.events import ComponentPublishEvent
 
@@ -407,11 +564,12 @@ class Component:
             urls=[(payload.url.address, payload.priority) for payload in payloads],
         ))
 
-    async def _save_execution(self, payload: Payload, execution: ComponentExecution, error: Error | None) -> None:
+    async def _save_execution(self, payload: Payload, execution: ComponentExecution,
+                              error: Error | None) -> None:
         """
         Saves this component's execution into the payload's current crawl entry.
 
-        A crawl is only created inside the Downloader, so the Frontier's execution details are discarded.
+        Frontier admission persists its execution and pending envelope atomically.
         """
 
         from linksurf.events import CrawlFinishEvent
@@ -424,10 +582,22 @@ class Component:
                 exception_type = type(error.exception)
                 execution.exception = f"{exception_type.__module__}.{exception_type.__qualname__}"
 
+        if self.NAME == "Frontier":
+            if not payload.admitted:
+                return
+            else:
+                try:
+                    # Admission already saved a complete schedulable envelope. Finalize the
+                    # latest execution without changing pending/active/terminal crawl state.
+                    await self.database.update_crawl(payload.crawl_id, execution, {})
+                except Exception:
+                    Logger().exception("component.persistence_error", component=self.NAME)
+            return
+
         if payload.crawl_id is None:
             return
 
-        fields: dict[str, Any] = {"finished_at": execution.finished_at}
+        fields: dict[str, Any] = {}
 
         if payload.request is not None:
             fields["request"] = asdict(payload.request)
@@ -462,13 +632,26 @@ class Component:
 
         fields["status"] = status.value
 
-        try:
-            await self.database.update_crawl(payload.crawl_id, execution, fields)
-        except Exception as e:
-            Logger().error("component.error", component=self.NAME, message="Failed to save crawl execution.",
-                           exception=str(e))
-
         if status != CrawlStatus.IN_PROGRESS:
+            fields["finished_at"] = execution.finished_at
+
+        completed = False
+
+        try:
+            completed = await self.database.update_crawl(payload.crawl_id, execution, fields)
+        except Exception:
+            Logger().exception("component.error", component=self.NAME, message="Failed to save crawl execution.")
+
+        if status != CrawlStatus.IN_PROGRESS and completed:
+            metrics.crawl_completions.labels(status.value).inc()
+
+            if payload.crawl_started_at is not None:
+                duration = (execution.finished_at - payload.crawl_started_at).total_seconds()
+                metrics.crawl_duration.labels(status.value).observe(max(0, duration))
+
+            if self.FINAL and status == CrawlStatus.SUCCEEDED:
+                metrics.pipeline.labels("stored").inc()
+
             await EventBus().emit(
                 CrawlFinishEvent(correlation_id=payload.correlation_id, id=payload.crawl_id, component=self.NAME,
                                  url=payload.url.address, status=status))
@@ -493,58 +676,7 @@ class ConsumerComponent(Component):
         await EventBus().emit(ComponentSubscribeEvent(component=component_name, topic=topic))
 
         async def handler(data: Payload):
-            from linksurf.events import (
-                ComponentStartEvent, ComponentFinishEvent, ComponentErrorEvent,
-            )
-
-            correlation_id = data.correlation_id
-            url = data.url.address
-            started_at = datetime.now(timezone.utc)
-            start_time = time.perf_counter()
-
-            if data.retrying:
-                # increment before processing so events reflect the current retry count
-                data.retries += 1
-
-            await EventBus().emit(ComponentStartEvent(correlation_id=correlation_id, url=url, component=component_name,
-                                                      topic=topic, retrying=data.retrying, retries=data.retries))
-
-            try:
-                error = await callback(data)
-            except Exception as e:
-                error = Error("Uncaught error.", exception=e, retriable=False, unexpected=True)
-
-            end_time = time.perf_counter()
-            duration_ms = (end_time - start_time) * 1000
-            finished_at = datetime.now(timezone.utc)
-
-            execution = ComponentExecution(
-                component=self.NAME,
-                rules=[type(rule).__name__ for rule in self.rules],
-                deduplicator=type(self.deduplicator).__name__ if self.deduplicator else None,
-                middlewares=[type(middleware).__name__ for middleware in self.middlewares],
-                filters=[type(filter).__name__ for filter in self.filters],
-                retries=data.retries,
-                started_at=started_at,
-                finished_at=finished_at,
-            )
-
-            if error is not None:
-                await EventBus().emit(
-                    ComponentErrorEvent(correlation_id=correlation_id, url=url, component=component_name,
-                                        error=error.message,
-                                        retriable=error.retriable,
-                                        retrying=data.retrying,
-                                        retries=data.retries,
-                                        unexpected=error.unexpected,
-                                        exception=error.exception))
-            else:
-                await EventBus().emit(
-                    ComponentFinishEvent(correlation_id=correlation_id, url=url, component=component_name,
-                                         topic=topic, duration_ms=duration_ms,
-                                         retrying=data.retrying, retries=data.retries))
-
-            await self._save_execution(data, execution, error)
+            await self.run(data, callback, topic=topic)
 
         await self.broker.subscribe(topic, handler, concurrency=concurrency)
 
@@ -571,20 +703,21 @@ class LooperComponent(Component):
 
             await asyncio.gather(*self._loop_in_flight, return_exceptions=True)
 
+        for task in self._loop_tasks:
+            task.cancel()
+        await asyncio.gather(*self._loop_tasks, return_exceptions=True)
         self._loop_tasks = []
         self._loop_in_flight = set()
 
         await super().on_stop()
 
     async def loop(self, pull: Callable[[], Awaitable[tuple[Payload, Any]]],
-                   callback: Callable[[Payload, ...], Awaitable[Error | None]],
+                   callback: Callable[..., Awaitable[Error | None]],
                    concurrency: int = 1) -> None:
         if concurrency < 1:
             raise ValueError("Concurrency must be >= 1.")
 
-        from linksurf.events import (
-            ComponentLoopEvent, ComponentStartEvent, ComponentFinishEvent, ComponentErrorEvent
-        )
+        from linksurf.events import ComponentLoopEvent
 
         component_name = type(self).__name__
         function_name = callback.__name__
@@ -602,60 +735,12 @@ class LooperComponent(Component):
 
                     continue
 
-                correlation_id = payload.correlation_id
-                url = payload.url.address
-                started_at = datetime.now(timezone.utc)
-                start_time = time.perf_counter()
-
-                if payload.retrying:
-                    payload.retries += 1
-
                 task = asyncio.current_task()
                 self._loop_in_flight.add(task)
-
-                await EventBus().emit(
-                    ComponentStartEvent(correlation_id=correlation_id, url=url, component=component_name,
-                                        function=function_name, retrying=payload.retrying,
-                                        retries=payload.retries))
-
                 try:
-                    error = await callback(payload, *extra)
-                except Exception as e:
-                    error = Error("Uncaught error.", exception=e, retriable=False, unexpected=True)
-
-                end_time = time.perf_counter()
-                duration_ms = (end_time - start_time) * 1000
-                finished_at = datetime.now(timezone.utc)
-
-                execution = ComponentExecution(
-                    component=self.NAME,
-                    rules=[type(rule).__name__ for rule in self.rules],
-                    deduplicator=type(self.deduplicator).__name__ if self.deduplicator else None,
-                    middlewares=[type(middleware).__name__ for middleware in self.middlewares],
-                    filters=[type(filter).__name__ for filter in self.filters],
-                    retries=payload.retries,
-                    started_at=started_at,
-                    finished_at=finished_at,
-                )
-
-                if error is not None:
-                    await EventBus().emit(
-                        ComponentErrorEvent(correlation_id=correlation_id, url=url, component=component_name,
-                                            error=error.message,
-                                            retriable=error.retriable,
-                                            retrying=payload.retrying,
-                                            retries=payload.retries,
-                                            unexpected=error.unexpected,
-                                            exception=error.exception))
-                else:
-                    await EventBus().emit(
-                        ComponentFinishEvent(correlation_id=correlation_id, url=url, component=component_name,
-                                             function=function_name, duration_ms=duration_ms,
-                                             retrying=payload.retrying, retries=payload.retries))
-
-                await self._save_execution(payload, execution, error)
-
-                self._loop_in_flight.discard(task)
+                    await self.run(payload, callback, *extra, function=function_name)
+                finally:
+                    self._loop_in_flight.discard(task)
 
         self._loop_tasks = [asyncio.create_task(handler()) for _ in range(concurrency)]
 
