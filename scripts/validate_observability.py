@@ -24,7 +24,10 @@ def main():
     expressions = []
     for path in sorted((OBS / 'grafana').glob('*.json')):
         dashboard = json.loads(path.read_text())
-        for panel in dashboard['panels']:
+        panels = list(dashboard['panels'])
+        while panels:
+            panel = panels.pop()
+            panels.extend(panel.get('panels', []))
             for target in panel.get('targets', []):
                 expression = target['expr'].replace('$__rate_interval', '1m').replace('$__range', '1h')
                 for name in ('environment', 'component'):
