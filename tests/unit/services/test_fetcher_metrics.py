@@ -123,8 +123,9 @@ async def test_http_failures_are_measured_and_keep_exception_translation(metrics
         with pytest.raises(expected[failure]):
             await fetcher.http(request)
 
+        categories = {'timeout': 'read_timeout', 'cancelled': 'cancelled', 'redirect_limit': 'redirect_limit'}
         labels = {'component': 'Frontier', 'status_class': 'none', 'status_code': 'none',
-                  'error_category': 'cancelled' if failure == 'cancelled' else 'error'}
+                  'error_category': categories[failure]}
         assert metrics.registry.get_sample_value('linksurf_http_requests_total', labels) == 1
         assert metrics.registry.get_sample_value('linksurf_http_requests_duration_seconds_count', {'component': 'Frontier'}) == 1
         assert metrics.registry.get_sample_value('linksurf_download_bytes_total', {'component': 'Frontier'}) is None

@@ -594,7 +594,7 @@ class TestFrontier:
         }
 
     @pytest.mark.parametrize("priority", [0, 3])
-    async def test_registers_accepted_url(self, priority, settings, services, listener):
+    async def test_registers_accepted_url(self, priority, settings, services, listener, metrics):
         payload = Payload(URL("https://example.com/path"))
         registered_urls = []
         saved_domains = []
@@ -633,6 +633,10 @@ class TestFrontier:
 
         assert error is None
         assert payload.deduplicated is True
+        assert payload.crawl_started_at == payload.execution_started_at
+        assert registered_urls[0].pending["crawl_started_at"] == payload.crawl_started_at.isoformat()
+        assert metrics.registry.get_sample_value("linksurf_pipeline_urls_total", {"stage": "discovered"}) == 1
+        assert metrics.registry.get_sample_value("linksurf_pipeline_urls_total", {"stage": "admitted"}) == 1
         assert payload.priority == priority
         assert len(registered_urls) == 1
         registered = registered_urls[0]

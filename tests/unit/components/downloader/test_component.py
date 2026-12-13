@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from linksurf.common.models import URL
+from linksurf.common.models import URL, HTTPRequest, HTTPRequestMetadata, HTTPResponse
 from linksurf.common.payload import Payload
 from linksurf.components.base import LooperComponent
 from linksurf.components.downloader import Downloader
@@ -12,6 +12,36 @@ from tests.fakes.broker import FakeBroker
 
 
 class TestDownloader:
+    @pytest.mark.parametrize("status_code,content_type,mime_type", [
+        (200, "text/html; charset=utf-8", "text/html"),
+        (403, "text/plain", "text/plain"),
+        (200, "application/arbitrary-value", "unknown"),
+    ])
+    async def test_measures_fetched_content_and_successful_downloads(
+            self, metrics, settings, services, listener, status_code, content_type, mime_type,
+    ):
+        payload = Payload(URL("https://example.com/"), crawl_id="crawl")
+        component = Downloader(FakeBroker(), AsyncMock())
+        component.middlewares = []
+        component.filters = []
+        request = HTTPRequest(payload.url.address, metadata=HTTPRequestMetadata("correlation", "Downloader"))
+        response = HTTPResponse(payload.url.address, status_code, {"Content-Type": content_type}, b"body", "utf-8",
+                                10, [], request)
+        services.database.mock("activate_crawl", True)
+        services.fetcher.mock("http", response)
+        services.blob_storage.mock("upload", None)
+
+        with patch.object(LooperComponent, "loop", new_callable=AsyncMock):
+            await component.on_start(settings, services)
+
+        error = await component.download(payload, asyncio.Lock())
+
+        assert (error is None) == (status_code == 200)
+        assert metrics.registry.get_sample_value("linksurf_content_types_total", {"mime_type": mime_type}) == 1
+        assert metrics.registry.get_sample_value("linksurf_content_size_bytes_sum") == 4
+        downloaded = metrics.registry.get_sample_value("linksurf_pipeline_urls_total", {"stage": "downloaded"})
+        assert downloaded == (1 if status_code == 200 else None)
+
     async def test_missing_crawl_identity_is_not_created(self, settings, services):
         payload = Payload(URL("https://example.com/"))
         back_queue = AsyncMock()

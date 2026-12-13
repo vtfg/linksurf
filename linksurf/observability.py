@@ -95,6 +95,93 @@ class Metrics:
             registry=self.registry,
         )
 
+        self.crawl_duration = Histogram(
+            "linksurf_crawl_duration_seconds",
+            "Admitted crawl duration including persistent queue wait",
+            ("outcome",),
+            buckets=(*QUEUE_BUCKETS, 7200, 21600, 86400, 604800),
+            registry=self.registry,
+        )
+
+        self.pipeline_urls = Counter(
+            "linksurf_pipeline_urls_total",
+            "URL processing events by pipeline stage",
+            ("stage",),
+            registry=self.registry,
+        )
+
+        self.pending_urls = Gauge(
+            "linksurf_pending_urls",
+            "Global URLs with durable pending work; aggregate worker snapshots with max",
+            registry=self.registry,
+        )
+
+        self.pending_oldest_age = Gauge(
+            "linksurf_pending_oldest_age_seconds",
+            "Age of the oldest durable pending crawl at collection time",
+            registry=self.registry,
+        )
+
+        self.backlog_collected_at = Gauge(
+            "linksurf_backlog_last_collected_timestamp_seconds",
+            "Last successful durable backlog snapshot",
+            registry=self.registry,
+        )
+
+        self.pending_urls.set(float("nan"))
+        self.pending_oldest_age.set(float("nan"))
+        self.backlog_collected_at.set(float("nan"))
+
+        self.content_size = Histogram(
+            "linksurf_content_size_bytes",
+            "Downloaded page response body size",
+            buckets=(1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864),
+            registry=self.registry,
+        )
+
+        self.content_types = Counter(
+            "linksurf_content_types_total",
+            "Downloaded page responses by normalized MIME type",
+            ("mime_type",),
+            registry=self.registry,
+        )
+
+        self.content_languages = Counter(
+            "linksurf_content_languages_total",
+            "Parsed pages by two-letter language code or unknown",
+            ("language",),
+            registry=self.registry,
+        )
+
+        self.content_links = Histogram(
+            "linksurf_content_links",
+            "Links extracted per page before deduplication",
+            buckets=(0, 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 50000),
+            registry=self.registry,
+        )
+
+        self.write_operations = Counter(
+            "linksurf_storage_writes_total",
+            "Critical database and object-storage write operations",
+            ("service", "operation", "outcome"),
+            registry=self.registry,
+        )
+
+        self.write_duration = Histogram(
+            "linksurf_storage_writes_duration_seconds",
+            "Critical database and object-storage write duration",
+            ("service", "operation"),
+            buckets=DURATION_BUCKETS,
+            registry=self.registry,
+        )
+
+        self.network_failures = Counter(
+            "linksurf_network_failures_total",
+            "Network failures by source and bounded cause",
+            ("source", "category"),
+            registry=self.registry,
+        )
+
         self.last_completed = Gauge(
             "linksurf_component_executions_last_completed_timestamp_seconds",
             "Last completed attempt",
@@ -182,3 +269,22 @@ def observe(component: str) -> Iterator[Observation]:
         metrics.last_completed.labels(component).set(time.time())
         gauge.dec()
         _observation.reset(token)
+
+
+@contextmanager
+def observe_write(service: str, operation: str) -> Iterator[None]:
+    outcome = Outcome.SUCCESS
+
+    with metrics.write_duration.labels(service, operation).time():
+        try:
+            yield
+        except asyncio.CancelledError:
+            outcome = Outcome.CANCELLED
+
+            raise
+        except BaseException:
+            outcome = Outcome.ERROR
+
+            raise
+        finally:
+            metrics.write_operations.labels(service, operation, outcome).inc()

@@ -28,6 +28,7 @@ from linksurf.events.bus import EventBus
 from linksurf.logger import Logger
 from linksurf.observability import metrics
 from linksurf.services.base import Service
+from linksurf.utils.network import network_error_category
 
 # returns the caller's IP as plain text
 PROXY_CHECK_URL = "https://ipv4.webshare.io/"
@@ -197,6 +198,10 @@ class HTTPXFetcher(Fetcher):
                     error_category = "cancelled"
 
                     raise
+                except Exception as error:
+                    error_category = network_error_category(error)
+
+                    raise
                 else:
                     status_class = f"{response.status_code // 100}xx"
                     status_code = str(response.status_code)
@@ -207,6 +212,9 @@ class HTTPXFetcher(Fetcher):
                 finally:
                     if request.metadata.observe:
                         metrics.http_requests.labels(component, status_class, error_category, status_code).inc()
+
+                        if error_category != "none":
+                            metrics.network_failures.labels("http", error_category).inc()
         except Exception as e:
             duration_ms = (time.perf_counter() - start_time) * 1000
 

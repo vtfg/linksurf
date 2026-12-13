@@ -634,6 +634,13 @@ class Component:
         if status != CrawlStatus.IN_PROGRESS and completed:
             metrics.crawl_completions.labels(status.value).inc()
 
+            if payload.crawl_started_at is not None:
+                duration = (execution.finished_at - payload.crawl_started_at).total_seconds()
+                metrics.crawl_duration.labels(status.value).observe(max(0, duration))
+
+            if self.FINAL and status == CrawlStatus.SUCCEEDED:
+                metrics.pipeline_urls.labels("stored").inc()
+
             await EventBus().emit(
                 CrawlFinishEvent(correlation_id=payload.correlation_id, id=payload.crawl_id, component=self.NAME,
                                  url=payload.url.address, status=status))

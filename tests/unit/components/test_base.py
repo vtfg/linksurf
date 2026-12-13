@@ -15,6 +15,36 @@ from tests.fakes.executors import FakeRule, FakeDeduplicator, FakeMiddleware, Fa
 # TODO: Add tests for the _save_execution function
 
 class TestBaseComponent:
+    async def test_crawl_duration_survives_delivery_and_is_only_counted_on_completion(self, metrics, listener):
+        import json
+        from datetime import datetime, timedelta, timezone
+
+        component = Component(FakeBroker())
+        component.NAME = "Storage"
+        component.FINAL = True
+        component.database = AsyncMock()
+        component.database.update_crawl.return_value = True
+        admitted_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        original = Payload(URL("https://example.com"), crawl_id="crawl", crawl_started_at=admitted_at)
+        payload = Payload.from_dict(json.loads(json.dumps(original.to_dict())))
+
+        async def store(payload):
+            return None
+
+        await component.run(payload, store)
+
+        assert payload.crawl_started_at == admitted_at
+        labels = {"outcome": "succeeded"}
+        assert metrics.registry.get_sample_value("linksurf_crawl_duration_seconds_count", labels) == 1
+        assert 300 <= metrics.registry.get_sample_value("linksurf_crawl_duration_seconds_sum", labels) < 302
+        assert metrics.registry.get_sample_value("linksurf_pipeline_urls_total", {"stage": "stored"}) == 1
+
+        component.database.update_crawl.return_value = False
+        await component.run(payload, store)
+
+        assert metrics.registry.get_sample_value("linksurf_crawl_duration_seconds_count", labels) == 1
+        assert metrics.registry.get_sample_value("linksurf_pipeline_urls_total", {"stage": "stored"}) == 1
+
     @pytest.mark.parametrize("kind,attribute,method,executor_type,response_type", [
         ("rule", "rules", "rule", FakeRule, RuleResponse),
         ("middleware", "middlewares", "enrich", FakeMiddleware, MiddlewareResponse),

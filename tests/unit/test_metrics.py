@@ -68,3 +68,21 @@ async def test_concurrent_component_outcomes_are_isolated(metrics):
 
     assert obs.current_observation() is None
     assert 'linksurf_executor_results_total{' not in generate_latest(metrics.registry).decode()
+
+
+@pytest.mark.parametrize('failure,outcome', [(None, 'success'), (ValueError('failed'), 'error'),
+                                           (asyncio.CancelledError(), 'cancelled')])
+def test_storage_writes_keep_failures_and_measure_once(metrics, failure, outcome):
+    if failure is None:
+        with obs.observe_write('MongoDatabase', 'update_crawl'):
+            pass
+    else:
+        with pytest.raises(type(failure)) as caught:
+            with obs.observe_write('MongoDatabase', 'update_crawl'):
+                raise failure
+
+        assert caught.value is failure
+
+    labels = {'service': 'MongoDatabase', 'operation': 'update_crawl'}
+    assert metrics.registry.get_sample_value('linksurf_storage_writes_total', {**labels, 'outcome': outcome}) == 1
+    assert metrics.registry.get_sample_value('linksurf_storage_writes_duration_seconds_count', labels) == 1

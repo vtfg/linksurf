@@ -3,6 +3,7 @@ from aiobotocore.session import get_session, AioSession
 from botocore.exceptions import ClientError
 
 from linksurf.common.settings import Settings
+from linksurf.observability import observe_write
 from linksurf.services.base import Service
 
 
@@ -77,7 +78,8 @@ class S3BlobStorage(BlobStorage):
         if content_type:
             args["ContentType"] = content_type
 
-        await self._client.put_object(**args)
+        with observe_write(type(self).__name__, "upload"):
+            await self._client.put_object(**args)
 
     async def download(self, key: str) -> bytes:
         if self._client is None:

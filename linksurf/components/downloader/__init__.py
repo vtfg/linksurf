@@ -20,7 +20,7 @@ from linksurf.components.downloader.filters import ContentTypeFilter, ContentLen
 from linksurf.components.downloader.middlewares import ContentTypeMiddleware, ContentLengthMiddleware
 from linksurf.events import CrawlStartEvent
 from linksurf.events.bus import EventBus
-from linksurf.observability import current_observation, Outcome
+from linksurf.observability import current_observation, Outcome, metrics
 from linksurf.services import Services, Fetcher, BlobStorage, Cache, Database
 
 
@@ -109,11 +109,22 @@ class Downloader(LooperComponent):
 
         payload.response = response.to_summary()
 
+        metrics.content_size.observe(len(response.body))
+
+        try:
+            mime_type = MimeType((response.content_type or "").split(";", 1)[0].strip().lower())
+        except ValueError:
+            mime_type = MimeType.UNKNOWN
+
+        metrics.content_types.labels(mime_type.value).inc()
+
         if response.is_redirect:
             return await self._handle_redirect(payload, response, request)
 
         if not response.ok:
             return Error(f"Response has unacceptable status ({response.status_code}).", retriable=False)
+
+        metrics.pipeline_urls.labels("downloaded").inc()
 
         proceed, error = await self.filter(payload)
 

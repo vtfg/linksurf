@@ -23,7 +23,7 @@ from linksurf.components.frontier.rules import (
 )
 from linksurf.events import CrawlPendingEvent
 from linksurf.events.bus import EventBus
-from linksurf.observability import Outcome, current_observation
+from linksurf.observability import Outcome, current_observation, metrics
 from linksurf.services import Database, Services
 from linksurf.services.database import URLModel
 from linksurf.utils.hashing import bucketize
@@ -64,6 +64,8 @@ class Frontier(ConsumerComponent):
         await self.subscribe(self.TOPIC, self.process, concurrency=100)
 
     async def process(self, payload: Payload) -> Error | None:
+        metrics.pipeline_urls.labels("discovered").inc()
+
         payload.crawl_id = payload.crawl_id or uuid4().hex
 
         proceed, error = await self.rule(payload)
@@ -106,6 +108,7 @@ class Frontier(ConsumerComponent):
             components=[execution],
             started_at=payload.execution_started_at,
         )
+        payload.crawl_started_at = crawl.started_at
         url = URLModel(
             address=payload.url.address,
             hash=payload.url.hash,
@@ -129,6 +132,7 @@ class Frontier(ConsumerComponent):
                 return None
 
             payload.admitted = True
+            metrics.pipeline_urls.labels("admitted").inc()
         except Exception as e:
             return Error("Database write failed.", retriable=True, exception=e)
 

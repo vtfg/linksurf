@@ -24,6 +24,7 @@ from linksurf.common.models import (
 )
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
+from linksurf.observability import observe_write
 from linksurf.services.base import Service
 
 
@@ -67,8 +68,19 @@ class URLModel:
     discovered_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+@dataclass(frozen=True)
+class PendingWorkStats:
+    count: int = 0
+    oldest_started_at: datetime | None = None
+
+
 class Database(Service):
     NAME = "database"
+
+    async def get_pending_work_stats(self) -> PendingWorkStats:
+        """Count all durable pending URLs and find the oldest pending crawl."""
+
+        raise NotImplementedError()
 
     async def register_url(self, url: URLModel) -> bool:
         """
@@ -218,6 +230,10 @@ class MongoDatabase(Database):
         await client.admin.command('ping')
         await database["urls"].create_index("hash", unique=True)
         await database["urls"].create_index([("bucket", 1), ("domain", 1), ("priority", -1)])
+        await database["urls"].create_index(
+            "pending.crawl_started_at",
+            partialFilterExpression={"pending": {"$type": "object"}},
+        )
 
         self._client = client
         self._database = database
@@ -228,28 +244,53 @@ class MongoDatabase(Database):
             self._database = None
             self._client = None
 
+    async def get_pending_work_stats(self) -> PendingWorkStats:
+        if self._database is None:
+            raise RuntimeError("Service not started.")
+
+        cursor = await self._database["urls"].aggregate([
+            {"$match": {"pending": {"$type": "object"}}},
+            {"$group": {
+                "_id": None,
+                "count": {"$sum": 1},
+                "oldest": {"$min": "$pending.crawl_started_at"},
+            }},
+        ], maxTimeMS=5000)
+        documents = await cursor.to_list(length=1)
+
+        if not documents:
+            return PendingWorkStats()
+
+        document = documents[0]
+
+        return PendingWorkStats(
+            count=document["count"],
+            oldest_started_at=datetime.fromisoformat(document["oldest"]) if document["oldest"] else None,
+        )
+
     async def register_url(self, url: URLModel) -> bool:
         if self._client is None or self._database is None:
             raise RuntimeError("Service not started.")
 
-        try:
-            result = await self._database["urls"].update_one(
-                {"hash": url.hash},
-                {"$setOnInsert": asdict(url)},
-                upsert=True,
+        with observe_write(type(self).__name__, "register_url"):
+            try:
+                result = await self._database["urls"].update_one(
+                    {"hash": url.hash},
+                    {"$setOnInsert": asdict(url)},
+                    upsert=True,
+                )
+
+                if result.upserted_id is not None:
+                    return True
+            except DuplicateKeyError:
+                # Another admission already inserted this hash; never replace its work.
+                pass
+
+            existing = await self._database["urls"].find_one({"hash": url.hash}, {"crawls.id": 1})
+
+            return bool(
+                existing and url.crawls and any(crawl["id"] == url.crawls[-1].id for crawl in existing.get("crawls", []))
             )
-
-            if result.upserted_id is not None:
-                return True
-        except DuplicateKeyError:
-            # Another admission already inserted this hash; never replace its work.
-            pass
-
-        existing = await self._database["urls"].find_one({"hash": url.hash}, {"crawls.id": 1})
-
-        return bool(
-            existing and url.crawls and any(crawl["id"] == url.crawls[-1].id for crawl in existing.get("crawls", []))
-        )
 
     async def start_crawl(self, hash: str, crawl: Crawl) -> None:
         if self._database is None:
@@ -263,7 +304,8 @@ class MongoDatabase(Database):
         if document.get("pending") or any(item["id"] == crawl.id for item in document.get("crawls", [])):
             return
 
-        payload = Payload(URL(document["address"]), crawl_id=crawl.id, priority=document.get("priority", 0))
+        payload = Payload(URL(document["address"]), crawl_id=crawl.id, priority=document.get("priority", 0),
+                          crawl_started_at=crawl.started_at)
 
         await self._database["urls"].update_one(
             {"hash": hash, "crawls.id": {"$ne": crawl.id}, "pending": None},
@@ -382,11 +424,12 @@ class MongoDatabase(Database):
             }
         ]
 
-        previous = await self._database["urls"].find_one_and_update(
-            {"crawls.id": crawl_id},
-            update_pipeline,
-            return_document=False,
-        )
+        with observe_write(type(self).__name__, "update_crawl"):
+            previous = await self._database["urls"].find_one_and_update(
+                {"crawls.id": crawl_id},
+                update_pipeline,
+                return_document=False,
+            )
 
         if previous is None:
             return False
