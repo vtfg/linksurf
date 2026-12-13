@@ -572,7 +572,6 @@ class Component:
 
         if self.NAME == "Frontier":
             if not payload.admitted:
-                metrics.crawl_completions.labels("errored" if error else "skipped").inc()
                 return
             else:
                 try:

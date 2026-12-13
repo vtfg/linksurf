@@ -8,6 +8,7 @@ from linksurf.common.payload import Payload
 from linksurf.common.types import Error
 from linksurf.components.base import Component, RuleResponse, MiddlewareResponse, FilterResponse, PrioritizerResponse, \
     ConsumerComponent, LooperComponent
+from linksurf.observability import Outcome, current_observation
 from tests.fakes.broker import FakeBroker
 from tests.fakes.executors import FakeRule, FakeDeduplicator, FakeMiddleware, FakeFilter, FakePrioritizer
 
@@ -15,6 +16,28 @@ from tests.fakes.executors import FakeRule, FakeDeduplicator, FakeMiddleware, Fa
 # TODO: Add tests for the _save_execution function
 
 class TestBaseComponent:
+    @pytest.mark.parametrize("outcome", [Outcome.REJECTED, Outcome.DUPLICATE, Outcome.ERROR])
+    async def test_unadmitted_frontier_attempts_only_count_component_outcomes(self, metrics, listener, outcome):
+        component = Component(FakeBroker())
+        component.NAME = "Frontier"
+        component.database = AsyncMock()
+        payload = Payload(URL("https://example.com"), crawl_id="unadmitted-crawl")
+
+        async def process(payload):
+            current_observation().set_outcome(outcome)
+
+            if outcome == Outcome.ERROR:
+                return Error("Admission failed")
+
+        await component.run(payload, process)
+
+        assert metrics.registry.get_sample_value(
+            "linksurf_component_executions_total", {"component": "Frontier", "outcome": outcome.value},
+        ) == 1
+        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "skipped"}) is None
+        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "errored"}) is None
+        component.database.update_crawl.assert_not_awaited()
+
     async def test_crawl_duration_survives_delivery_and_is_only_counted_on_completion(self, metrics, listener):
         import json
         from datetime import datetime, timedelta, timezone
