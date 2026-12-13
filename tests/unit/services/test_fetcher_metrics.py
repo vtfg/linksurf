@@ -1,18 +1,27 @@
 import asyncio
+import socket
+import ssl
 
 import httpx
 import pytest
 
 import linksurf.observability as obs
 from linksurf.common.models import HTTPRequest, HTTPRequestMetadata
-from linksurf.services.fetcher import HTTPXFetcher
+from linksurf.services.fetcher import (
+    ConnectTimeoutError,
+    DNSError,
+    HTTPXFetcher,
+    MaxRedirectsError,
+    ProxyError,
+    ReadError,
+    ReadTimeoutError,
+    TLSError,
+)
 from linksurf.utils.geoip import IPInfoClient, IPInfoError
 
 
 @pytest.mark.parametrize('result', ['success', 'status_error', 'timeout', 'cancelled'])
 async def test_ipinfo_requests_are_excluded_from_http_metrics(metrics, listener, result):
-    from linksurf.services.fetcher import ReadTimeoutError
-
     def respond(request):
         if result == 'timeout':
             raise httpx.ReadTimeout('timed out', request=request)
@@ -102,8 +111,6 @@ async def test_http_metrics_measure_one_fetch_including_redirects(metrics):
 
 @pytest.mark.parametrize('failure', ['timeout', 'cancelled', 'redirect_limit'])
 async def test_http_failures_are_measured_and_keep_exception_translation(metrics, failure):
-    from linksurf.services.fetcher import MaxRedirectsError, ReadTimeoutError
-
     async def respond(request):
         if failure == 'cancelled':
             raise asyncio.CancelledError()
@@ -129,5 +136,58 @@ async def test_http_failures_are_measured_and_keep_exception_translation(metrics
         assert metrics.registry.get_sample_value('linksurf_http_requests_total', labels) == 1
         assert metrics.registry.get_sample_value('linksurf_http_requests_duration_seconds_count', {'component': 'Frontier'}) == 1
         assert metrics.registry.get_sample_value('linksurf_download_bytes_total', {'component': 'Frontier'}) is None
+    finally:
+        await fetcher.on_stop()
+
+
+@pytest.mark.parametrize('failure,translated,category,cause', [
+    (httpx.ConnectTimeout('timed out'), ConnectTimeoutError, 'connect_timeout', None),
+    (httpx.ConnectError('connection failed'), DNSError, 'dns', socket.gaierror('unknown host')),
+    (httpx.ConnectError('connection failed'), TLSError, 'tls', ssl.SSLError('certificate failed')),
+    (socket.gaierror('unknown host'), DNSError, 'dns', None),
+    (ssl.SSLError('certificate failed'), TLSError, 'tls', None),
+    (httpx.ProxyError('proxy failed'), ProxyError, 'proxy', None),
+    (httpx.PoolTimeout('pool timed out'), TimeoutError, 'timeout', None),
+    (httpx.WriteTimeout('write timed out'), TimeoutError, 'timeout', None),
+    (httpx.ReadError('read failed'), ReadError, 'read', None),
+    (ValueError('unexpected failure'), ValueError, 'other', None),
+])
+async def test_http_classifies_translated_errors_and_preserves_the_cause(
+        metrics, listener, failure, translated, category, cause,
+):
+    if cause is not None:
+        transport_error = RuntimeError('transport failure')
+        transport_error.__cause__ = cause
+        failure.__cause__ = transport_error
+    else:
+        failure.__cause__ = None
+
+    def respond(request):
+        raise failure
+
+    fetcher = HTTPXFetcher()
+    fetcher._client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    request = HTTPRequest('https://example.com/', metadata=HTTPRequestMetadata('correlation', 'Downloader'))
+
+    try:
+        with pytest.raises(translated) as caught:
+            await fetcher.http(request)
+
+        if translated is type(failure):
+            assert caught.value is failure
+            assert caught.value.__cause__ is cause
+        else:
+            assert caught.value.__cause__ is failure
+
+        assert metrics.registry.get_sample_value('linksurf_http_requests_total', {
+            'component': 'Downloader', 'status_class': 'none', 'status_code': 'none', 'error_category': category,
+        }) == 1
+        assert metrics.registry.get_sample_value('linksurf_network_failures_total', {
+            'source': 'http', 'category': category,
+        }) == 1
+        assert metrics.registry.get_sample_value('linksurf_http_requests_duration_seconds_count', {
+            'component': 'Downloader',
+        }) == 1
+        assert listener.calls == {'request': 1}
     finally:
         await fetcher.on_stop()

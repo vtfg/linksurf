@@ -1,22 +1,18 @@
 import asyncio
+import socket
+import ssl
 import time
 from contextlib import nullcontext
 from urllib.parse import urlsplit
 
-from httpx import AsyncClient
 from httpx import (
+    AsyncClient,
     ConnectError as httpxConnectError,
-)
-from httpx import (
     ConnectTimeout as httpxConnectTimeout,
-)
-from httpx import (
+    ProxyError as httpxProxyError,
     ReadError as httpxReadError,
-)
-from httpx import (
     ReadTimeout as httpxReadTimeout,
-)
-from httpx import (
+    TimeoutException as httpxTimeoutException,
     TooManyRedirects as httpxTooManyRedirects,
 )
 
@@ -38,6 +34,14 @@ PROXY_ACCEPTED_SCHEMES = ("socks5", "socks5h")
 
 
 class ConnectError(Exception):
+    pass
+
+
+class DNSError(ConnectError):
+    pass
+
+
+class TLSError(ConnectError):
     pass
 
 
@@ -173,52 +177,49 @@ class HTTPXFetcher(Fetcher):
         }
 
         start_time = time.perf_counter()
+        component = request.metadata.component
+        status_class = "none"
+        status_code = "none"
+        error_category = "other"
 
         try:
-            component = request.metadata.component
-            status_class = "none"
-            status_code = "none"
-            error_category = "error"
-
             timer = nullcontext()
 
             if request.metadata.observe:
                 timer = metrics.http_duration.labels(component).time()
 
             with timer:
-                try:
-                    response = await self._client.request(
-                        method=request.method,
-                        url=request.url,
-                        headers=headers,
-                        timeout=request.timeout,
-                        follow_redirects=request.follow_redirects,
-                    )
-                except asyncio.CancelledError:
-                    error_category = "cancelled"
+                response = await self._client.request(
+                    method=request.method,
+                    url=request.url,
+                    headers=headers,
+                    timeout=request.timeout,
+                    follow_redirects=request.follow_redirects,
+                )
+                status_class = f"{response.status_code // 100}xx"
+                status_code = str(response.status_code)
+                error_category = "none"
 
-                    raise
-                except Exception as error:
-                    error_category = network_error_category(error)
+                if request.metadata.observe:
+                    metrics.download_bytes.labels(component).inc(len(response.content))
+        except asyncio.CancelledError:
+            error_category = "cancelled"
 
-                    raise
-                else:
-                    status_class = f"{response.status_code // 100}xx"
-                    status_code = str(response.status_code)
-                    error_category = "none"
-
-                    if request.metadata.observe:
-                        metrics.download_bytes.labels(component).inc(len(response.content))
-                finally:
-                    if request.metadata.observe:
-                        metrics.http_requests.labels(component, status_class, error_category, status_code).inc()
-
-                        if error_category != "none":
-                            metrics.network_failures.labels("http", error_category).inc()
+            raise
         except Exception as e:
             duration_ms = (time.perf_counter() - start_time) * 1000
 
-            match e:
+            transport_error = e.__cause__ or e
+            cause = transport_error.__cause__ or transport_error
+            translated_error = cause if isinstance(cause, (socket.gaierror, ssl.SSLError)) else e
+
+            match translated_error:
+                case socket.gaierror():
+                    error = "DNS lookup failed."
+                    exception = DNSError(str(translated_error))
+                case ssl.SSLError():
+                    error = "TLS error."
+                    exception = TLSError(str(translated_error))
                 case httpxConnectTimeout():
                     error = "Connection timed out."
                     exception = ConnectTimeoutError(str(e))
@@ -234,10 +235,20 @@ class HTTPXFetcher(Fetcher):
                 case httpxTooManyRedirects():
                     error = "Too many redirects."
                     exception = MaxRedirectsError(str(e))
+                case httpxProxyError():
+                    error = "Proxy error."
+                    exception = ProxyError(str(e))
+                case httpxTimeoutException():
+                    error = "Request timed out."
+                    exception = TimeoutError(str(e))
                 case _:
                     error = "Uncaught error."
                     exception = e
 
+            if exception is not e:
+                exception.__cause__ = e
+
+            error_category = network_error_category(exception)
             exception_type = type(exception)
             exception_path = f"{exception_type.__module__}.{exception_type.__qualname__}"
 
@@ -254,7 +265,16 @@ class HTTPXFetcher(Fetcher):
                 )
             )
 
+            if exception is e:
+                raise
+
             raise exception from e
+        finally:
+            if request.metadata.observe:
+                metrics.http_requests.labels(component, status_class, error_category, status_code).inc()
+
+                if error_category != "none":
+                    metrics.network_failures.labels("http", error_category).inc()
 
         self._client.cookies.clear()
 

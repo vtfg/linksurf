@@ -2,41 +2,42 @@ import asyncio
 import socket
 import ssl
 
-import httpx
-
 
 def network_error_category(error: BaseException) -> str:
-    """Return a bounded cause without using exception messages as metric labels."""
+    """
+    Return a bounded cause without using exception messages as metric labels.
+    """
 
-    cause = error
-    visited = set()
+    from linksurf.services.fetcher import (
+        ConnectError,
+        ConnectTimeoutError,
+        DNSError,
+        MaxRedirectsError,
+        ProxyError,
+        ReadError,
+        ReadTimeoutError,
+        TLSError,
+    )
 
-    while cause is not None and id(cause) not in visited:
-        visited.add(id(cause))
-
-        if isinstance(cause, socket.gaierror):
-            return "dns"
-
-        if isinstance(cause, ssl.SSLError):
-            return "tls"
-
-        cause = cause.__cause__ or cause.__context__
-
+    if isinstance(error, (DNSError, socket.gaierror)):
+        return "dns"
+    if isinstance(error, (TLSError, ssl.SSLError)):
+        return "tls"
     if isinstance(error, asyncio.CancelledError):
         return "cancelled"
-    if isinstance(error, httpx.ConnectTimeout):
+    if isinstance(error, ConnectTimeoutError):
         return "connect_timeout"
-    if isinstance(error, httpx.ReadTimeout):
+    if isinstance(error, ReadTimeoutError):
         return "read_timeout"
-    if isinstance(error, (httpx.TimeoutException, TimeoutError)):
+    if isinstance(error, TimeoutError):
         return "timeout"
-    if isinstance(error, httpx.TooManyRedirects):
+    if isinstance(error, MaxRedirectsError):
         return "redirect_limit"
-    if isinstance(error, httpx.ProxyError):
+    if isinstance(error, ProxyError):
         return "proxy"
-    if isinstance(error, httpx.ReadError):
+    if isinstance(error, ReadError):
         return "read"
-    if isinstance(error, (httpx.ConnectError, ConnectionError, OSError)):
+    if isinstance(error, (ConnectError, ConnectionError, OSError)):
         return "connect"
 
     return "other"
