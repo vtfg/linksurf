@@ -95,6 +95,9 @@ class Metrics:
             registry=self.registry,
         )
 
+        for outcome in ("skipped", "redirected", "errored", "succeeded"):
+            self.crawl_completions.labels(outcome)
+
         self.crawl_duration = Histogram(
             "linksurf_crawl_duration_seconds",
             "Admitted crawl duration including persistent queue wait",
@@ -109,6 +112,9 @@ class Metrics:
             ("stage",),
             registry=self.registry,
         )
+
+        for stage in ("discovered", "admitted", "downloaded", "parsed", "stored"):
+            self.pipeline.labels(stage)
 
         self.pending_urls = Gauge(
             "linksurf_pending_urls",
@@ -273,6 +279,9 @@ def observe(component: str) -> Iterator[Observation]:
 
 @contextmanager
 def observe_write(service: str, operation: str) -> Iterator[None]:
+    for result in (Outcome.SUCCESS, Outcome.ERROR, Outcome.CANCELLED):
+        metrics.write_operations.labels(service, operation, result.value)
+
     outcome = Outcome.SUCCESS
 
     with metrics.write_duration.labels(service, operation).time():

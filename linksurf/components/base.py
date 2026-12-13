@@ -127,6 +127,18 @@ class Component:
     async def on_start(self, settings: Settings, services: Services):
         self.database = services.database
 
+        for outcome in Outcome:
+            metrics.component_executions.labels(self.NAME, outcome.value)
+
+        for kind, executors, outcomes in (
+            ("rule", self.rules, (Outcome.SUCCESS, Outcome.REJECTED, Outcome.ERROR, Outcome.CANCELLED)),
+            ("middleware", self.middlewares, (Outcome.SUCCESS, Outcome.ERROR, Outcome.CANCELLED)),
+            ("filter", self.filters, (Outcome.SUCCESS, Outcome.REJECTED, Outcome.ERROR, Outcome.CANCELLED)),
+        ):
+            for executor in executors:
+                for outcome in outcomes:
+                    metrics.executor_results.labels(type(self).__name__, kind, type(executor).__name__, outcome.value)
+
         for rule in self.rules:
             await rule.on_start(settings, services)
 

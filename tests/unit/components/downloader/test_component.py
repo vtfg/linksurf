@@ -40,7 +40,7 @@ class TestDownloader:
         assert metrics.registry.get_sample_value("linksurf_content_types_total", {"mime_type": mime_type}) == 1
         assert metrics.registry.get_sample_value("linksurf_content_size_bytes_sum") == 4
         downloaded = metrics.registry.get_sample_value("linksurf_pipeline_urls_total", {"stage": "downloaded"})
-        assert downloaded == (1 if status_code == 200 else None)
+        assert downloaded == (1 if status_code == 200 else 0)
 
     async def test_missing_crawl_identity_is_not_created(self, settings, services):
         payload = Payload(URL("https://example.com/"))

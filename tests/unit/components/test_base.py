@@ -34,9 +34,33 @@ class TestBaseComponent:
         assert metrics.registry.get_sample_value(
             "linksurf_component_executions_total", {"component": "Frontier", "outcome": outcome.value},
         ) == 1
-        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "skipped"}) is None
-        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "errored"}) is None
+        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "skipped"}) == 0
+        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "errored"}) == 0
         component.database.update_crawl.assert_not_awaited()
+
+    async def test_configured_component_and_executor_outcomes_start_at_zero(self, metrics, settings, services):
+        component = Component(FakeBroker())
+        component.rules = [FakeRule()]
+        component.middlewares = [FakeMiddleware()]
+        component.filters = [FakeFilter()]
+
+        await component.on_start(settings, services)
+        await component.on_start(settings, services)
+
+        for outcome in Outcome:
+            assert metrics.registry.get_sample_value(
+                "linksurf_component_executions_total", {"component": component.NAME, "outcome": outcome.value},
+            ) == 0
+
+        for kind, executor, outcomes in (
+            ("rule", "FakeRule", ("success", "rejected", "error", "cancelled")),
+            ("middleware", "FakeMiddleware", ("success", "error", "cancelled")),
+            ("filter", "FakeFilter", ("success", "rejected", "error", "cancelled")),
+        ):
+            for outcome in outcomes:
+                assert metrics.registry.get_sample_value("linksurf_executor_results_total", {
+                    "component": component.NAME, "kind": kind, "executor": executor, "outcome": outcome,
+                }) == 0
 
     async def test_crawl_duration_survives_delivery_and_is_only_counted_on_completion(self, metrics, listener):
         import json

@@ -86,3 +86,14 @@ def test_storage_writes_keep_failures_and_measure_once(metrics, failure, outcome
     labels = {'service': 'MongoDatabase', 'operation': 'update_crawl'}
     assert metrics.registry.get_sample_value('linksurf_storage_writes_total', {**labels, 'outcome': outcome}) == 1
     assert metrics.registry.get_sample_value('linksurf_storage_writes_duration_seconds_count', labels) == 1
+
+    for other in {'success', 'error', 'cancelled'} - {outcome}:
+        assert metrics.registry.get_sample_value('linksurf_storage_writes_total', {**labels, 'outcome': other}) == 0
+
+
+def test_crawl_outcomes_and_pipeline_stages_start_at_zero(metrics):
+    for outcome in ('skipped', 'redirected', 'errored', 'succeeded'):
+        assert metrics.registry.get_sample_value('linksurf_crawl_completions_total', {'outcome': outcome}) == 0
+
+    for stage in ('discovered', 'admitted', 'downloaded', 'parsed', 'stored'):
+        assert metrics.registry.get_sample_value('linksurf_pipeline_urls_total', {'stage': stage}) == 0
