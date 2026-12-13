@@ -26,10 +26,10 @@ discovery.relabel "metrics" {
     replacement = "linksurf"
   }
   rule {
-    source_labels = ["__meta_docker_container_name"]
-    regex = "/(.*)"
+    source_labels = ["__meta_docker_container_id"]
+    regex = "([0-9a-f]{12}).*"
     target_label = "instance"
-    replacement = "$1"
+    replacement = "linksurf-$1"
   }
   rule {
     target_label = "environment"
@@ -52,6 +52,10 @@ prometheus.scrape "alloy" {
 }
 prometheus.relabel "collector" {
   forward_to = [prometheus.remote_write.cloud.receiver]
+  rule {
+    target_label = "job"
+    replacement = "linksurf-alloy"
+  }
   rule {
     target_label = "environment"
     replacement = sys.env("LINKSURF_ENVIRONMENT")

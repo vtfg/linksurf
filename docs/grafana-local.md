@@ -35,6 +35,11 @@ Docker workers expose metrics on port 9100. Alloy scrapes each Docker worker eve
 at the same interval. Allow one scrape for counters and gauges and two for rate
 graphs. Use the last 15 minutes initially.
 
+Worker instances appear as `linksurf-<short Docker ID>`, for example
+`linksurf-a1b2c3d4e5f6`. The ID is stable across container restarts and changes when
+the container is recreated. Compose retains its generated container names;
+historical metric samples keep their original instance labels.
+
 Terminal/container output includes every registered application event. The **Logs**
 dashboard link opens Loki, which stores only errors and their stacktraces. Routine
 terminal events are filtered by the collector before they reach Loki. Docker log
