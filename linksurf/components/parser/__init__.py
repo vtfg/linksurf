@@ -96,7 +96,7 @@ class Parser(ConsumerComponent):
         payload.content.extracted = extracted
 
         if extracted:
-            metrics.pipeline_urls.labels("parsed").inc()
+            metrics.pipeline.labels("parsed").inc()
 
         proceed, error = await self.filter(payload)
 

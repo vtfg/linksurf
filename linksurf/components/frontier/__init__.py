@@ -64,7 +64,7 @@ class Frontier(ConsumerComponent):
         await self.subscribe(self.TOPIC, self.process, concurrency=100)
 
     async def process(self, payload: Payload) -> Error | None:
-        metrics.pipeline_urls.labels("discovered").inc()
+        metrics.pipeline.labels("discovered").inc()
 
         payload.crawl_id = payload.crawl_id or uuid4().hex
 
@@ -132,7 +132,7 @@ class Frontier(ConsumerComponent):
                 return None
 
             payload.admitted = True
-            metrics.pipeline_urls.labels("admitted").inc()
+            metrics.pipeline.labels("admitted").inc()
         except Exception as e:
             return Error("Database write failed.", retriable=True, exception=e)
 

@@ -103,7 +103,7 @@ class Metrics:
             registry=self.registry,
         )
 
-        self.pipeline_urls = Counter(
+        self.pipeline = Counter(
             "linksurf_pipeline_urls_total",
             "URL processing events by pipeline stage",
             ("stage",),

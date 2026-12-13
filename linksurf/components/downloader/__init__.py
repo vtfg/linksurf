@@ -124,7 +124,7 @@ class Downloader(LooperComponent):
         if not response.ok:
             return Error(f"Response has unacceptable status ({response.status_code}).", retriable=False)
 
-        metrics.pipeline_urls.labels("downloaded").inc()
+        metrics.pipeline.labels("downloaded").inc()
 
         proceed, error = await self.filter(payload)
 
