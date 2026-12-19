@@ -85,7 +85,7 @@ class RuleFinishEvent(EventMetadata):
     url: str
     component: str
     rule: str
-    passed: bool
+    allowed: bool
     name: Literal["rule.finish"] = field(default="rule.finish", init=False)
 
 
@@ -133,37 +133,6 @@ class DeduplicatorErrorEvent(EventMetadata):
 
 
 @dataclass
-class MiddlewareStartEvent(EventMetadata):
-    correlation_id: str
-    url: str
-    component: str
-    middleware: str
-    name: Literal["middleware.start"] = field(default="middleware.start", init=False)
-
-
-@dataclass
-class MiddlewareFinishEvent(EventMetadata):
-    correlation_id: str
-    url: str
-    component: str
-    middleware: str
-    data: dict[str, Any]
-    name: Literal["middleware.finish"] = field(default="middleware.finish", init=False)
-
-
-@dataclass
-class MiddlewareErrorEvent(EventMetadata):
-    correlation_id: str
-    url: str
-    component: str
-    middleware: str
-    error: str
-    retriable: bool
-    exception: BaseException | None = None
-    name: Literal["middleware.error"] = field(default="middleware.error", init=False)
-
-
-@dataclass
 class FilterStartEvent(EventMetadata):
     correlation_id: str
     url: str
@@ -178,7 +147,7 @@ class FilterFinishEvent(EventMetadata):
     url: str
     component: str
     filter: str
-    passed: bool
+    allowed: bool
     name: Literal["filter.finish"] = field(default="filter.finish", init=False)
 
 
@@ -275,7 +244,6 @@ Event = Union[
     ComponentPublishEvent,
     RuleStartEvent, RuleFinishEvent, RuleErrorEvent,
     DeduplicatorStartEvent, DeduplicatorFinishEvent, DeduplicatorErrorEvent,
-    MiddlewareStartEvent, MiddlewareFinishEvent, MiddlewareErrorEvent,
     FilterStartEvent, FilterFinishEvent, FilterErrorEvent,
     PrioritizerStartEvent, PrioritizerFinishEvent, PrioritizerErrorEvent,
     RequestEvent,

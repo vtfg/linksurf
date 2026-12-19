@@ -12,6 +12,7 @@ MAX_QUEUE_PRIORITY = 5
 MAX_RETRIES = 3
 
 MAX_REDIRECT_DEPTH = 5
+REDIRECT_LOOP_STATUS_CODE = 0  # Sentinel for robots.txt fetches that hit a redirect loop.
 
 MAX_DOMAIN_CONSECUTIVE_LOCKS = 3
 

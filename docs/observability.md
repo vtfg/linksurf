@@ -9,10 +9,10 @@ HTTP/queue and collector sections.
 
 - Component attempts: total executions by outcome, duration histograms
   and in-flight gauges.
-- Rules, middlewares and filters: results by component, executor class, kind and outcome.
-  Rules and filters return `success` when passed and `rejected` when false. Middleware
-  completions use `success`; returned errors and raised exceptions use `error`, and
-  interrupted executions use `cancelled`. Executors skipped by an earlier result are not counted.
+- Rules and filters: results by component, executor class, kind and outcome.
+  Rule and filter finish events set `allowed` to true for `success` and false for `rejected`.
+  Failures use `error`, and interrupted executions use `cancelled`.
+  Executors skipped by an earlier result are not counted.
 - HTTP: fetches by final status code, status class and error category, total fetch duration and final response bytes.
   Followed redirects count as one fetch; transport failures use `error` and cancellations use `cancelled`.
   IPinfo lookups opt out of HTTP metrics, including request durations and response bytes.
@@ -39,7 +39,7 @@ and `cancelled`. Errors and cancellation take precedence over normal outcomes.
 URLs, crawl IDs, correlation IDs and exception messages never become metric labels.
 
 The Components section includes completed run counts, average execution time and
-result percentages for each rule, middleware and filter within its component. The
+result percentages for each rule and filter within its component. The
 HTTP and queues section includes request counts, final HTTP status codes and average
 request duration. Counters use `increase()` for the selected time range; durations
 are weighted across workers using histogram sums and counts. Result percentages use

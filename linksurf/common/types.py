@@ -12,12 +12,6 @@ class Error:
         self.delay_seconds = delay_seconds
 
 
-class Response[T]:
-    def __init__(self, data: T | None, error: Error | None):
-        self.data = data
-        self.error = error
-
-
 class CaseInsensitiveDict(dict):
     """
     A dict subclass that normalizes all keys to lowercase.

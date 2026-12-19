@@ -5,7 +5,7 @@ from functools import wraps
 from typing import Any, Callable
 
 from linksurf.common.payload import Payload
-from linksurf.components.base import Deduplicator, Filter, Middleware, Prioritizer, Rule
+from linksurf.components.base import Deduplicator, Filter, Prioritizer, Rule
 
 Outcome = Any | BaseException | Callable[..., Any]
 _UNSET = object()
@@ -101,12 +101,8 @@ class FakeDeduplicator(FakeExecutor, Deduplicator):
     pass
 
 
-class FakeMiddleware(FakeExecutor, Middleware):
-    pass
-
-
 class FakeFilter(FakeExecutor, Filter):
-    DEPENDS_ON = []
+    pass
 
 
 class FakePrioritizer(FakeExecutor, Prioritizer):

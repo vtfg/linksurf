@@ -1,5 +1,6 @@
 from linksurf.common.models import URL
 from linksurf.common.payload import Payload
+from linksurf.components.base import Decision
 from linksurf.components.frontier.rules import SchemeRule, URLExtensionRule, URLLimitsRule, BlockedDomainsRule, \
     BLOCKED_EXTENSIONS
 
@@ -25,22 +26,22 @@ class TestSchemeRules:
         response1 = await rule.execute(payload1)
 
         assert response1.error is None
-        assert response1.data is True
+        assert response1.decision is Decision.ALLOW
 
         response2 = await rule.execute(payload2)
 
         assert response2.error is None
-        assert response2.data is True
+        assert response2.decision is Decision.ALLOW
 
         response3 = await rule.execute(payload3)
 
         assert response3.error is None
-        assert response3.data is False
+        assert response3.decision is Decision.REJECT
 
         response4 = await rule.execute(payload4)
 
         assert response4.error is None
-        assert response4.data is False
+        assert response4.decision is Decision.REJECT
 
 
 class TestURLExtensionRule:
@@ -63,12 +64,12 @@ class TestURLExtensionRule:
         response1 = await rule.execute(payload1)
 
         assert response1.error is None
-        assert response1.data is False
+        assert response1.decision is Decision.REJECT
 
         response2 = await rule.execute(payload2)
 
         assert response2.error is None
-        assert response2.data is True
+        assert response2.decision is Decision.ALLOW
 
     async def test_blocks_correctly(self):
         payload1 = Payload(url=URL("https://example.com/"))
@@ -83,32 +84,32 @@ class TestURLExtensionRule:
         response1 = await rule.execute(payload1)
 
         assert response1.error is None
-        assert response1.data is True
+        assert response1.decision is Decision.ALLOW
 
         response2 = await rule.execute(payload2)
 
         assert response2.error is None
-        assert response2.data is True
+        assert response2.decision is Decision.ALLOW
 
         response3 = await rule.execute(payload3)
 
         assert response3.error is None
-        assert response3.data is True
+        assert response3.decision is Decision.ALLOW
 
         response4 = await rule.execute(payload4)
 
         assert response4.error is None
-        assert response4.data is True
+        assert response4.decision is Decision.ALLOW
 
         response5 = await rule.execute(payload5)
 
         assert response5.error is None
-        assert response5.data is False
+        assert response5.decision is Decision.REJECT
 
         response6 = await rule.execute(payload6)
 
         assert response6.error is None
-        assert response6.data is False
+        assert response6.decision is Decision.REJECT
 
 
 class TestURLLimitsRule:
@@ -126,7 +127,7 @@ class TestURLLimitsRule:
         response = await rule.execute(payload)
 
         assert response.error is None
-        assert response.data is True
+        assert response.decision is Decision.ALLOW
 
     async def test_blocks_correctly(self):
         payload1 = Payload(url=URL("https://example.com/"))
@@ -139,22 +140,22 @@ class TestURLLimitsRule:
         response1 = await rule.execute(payload1)
 
         assert response1.error is None
-        assert response1.data is True
+        assert response1.decision is Decision.ALLOW
 
         response2 = await rule.execute(payload2)
 
         assert response2.error is None
-        assert response2.data is True
+        assert response2.decision is Decision.ALLOW
 
         response3 = await rule.execute(payload3)
 
         assert response3.error is None
-        assert response3.data is False
+        assert response3.decision is Decision.REJECT
 
         response4 = await rule.execute(payload4)
 
         assert response4.error is None
-        assert response4.data is False
+        assert response4.decision is Decision.REJECT
 
 
 class TestBlockedDomainsRule:
@@ -174,19 +175,19 @@ class TestBlockedDomainsRule:
         response1 = await rule.execute(payload1)
 
         assert response1.error is None
-        assert response1.data is False
+        assert response1.decision is Decision.REJECT
 
         response2 = await rule.execute(payload2)
 
         assert response2.error is None
-        assert response2.data is False
+        assert response2.decision is Decision.REJECT
 
         response3 = await rule.execute(payload3)
 
         assert response3.error is None
-        assert response3.data is True
+        assert response3.decision is Decision.ALLOW
 
         response4 = await rule.execute(payload4)
 
         assert response4.error is None
-        assert response4.data is True
+        assert response4.decision is Decision.ALLOW

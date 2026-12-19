@@ -1,5 +1,5 @@
 from linksurf.common.payload import Payload
-from linksurf.components.base import Rule, RuleResponse
+from linksurf.components.base import Decision, Rule, RuleResponse
 
 
 class SchemeRule(Rule):
@@ -8,9 +8,9 @@ class SchemeRule(Rule):
 
     async def execute(self, payload: Payload) -> RuleResponse:
         if payload.url.scheme not in self.allowed:
-            return RuleResponse(False, None)
+            return RuleResponse(decision=Decision.REJECT)
 
-        return RuleResponse(True, None)
+        return RuleResponse(decision=Decision.ALLOW)
 
 
 BLOCKED_EXTENSIONS = {
@@ -53,9 +53,9 @@ class URLExtensionRule(Rule):
         extension = payload.url.extension
 
         if extension is not None and extension in self.blocked:
-            return RuleResponse(False, None)
+            return RuleResponse(decision=Decision.REJECT)
 
-        return RuleResponse(True, None)
+        return RuleResponse(decision=Decision.ALLOW)
 
 
 class URLLimitsRule(Rule):
@@ -65,12 +65,12 @@ class URLLimitsRule(Rule):
 
     async def execute(self, payload: Payload) -> RuleResponse:
         if len(payload.url.address) > self.max_length:
-            return RuleResponse(False, None)
+            return RuleResponse(decision=Decision.REJECT)
 
         if payload.url.path_depth > self.max_path_depth:
-            return RuleResponse(False, None)
+            return RuleResponse(decision=Decision.REJECT)
 
-        return RuleResponse(True, None)
+        return RuleResponse(decision=Decision.ALLOW)
 
 
 class BlockedDomainsRule(Rule):
@@ -79,6 +79,6 @@ class BlockedDomainsRule(Rule):
 
     async def execute(self, payload: Payload) -> RuleResponse:
         if payload.url.domain in self.blocked:
-            return RuleResponse(False, None)
+            return RuleResponse(decision=Decision.REJECT)
 
-        return RuleResponse(True, None)
+        return RuleResponse(decision=Decision.ALLOW)

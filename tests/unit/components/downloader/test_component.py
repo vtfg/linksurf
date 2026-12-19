@@ -3,12 +3,45 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from linksurf.common.models import URL, HTTPRequest, HTTPRequestMetadata, HTTPResponse
+from linksurf.common.models import URL, HTTPRequest, HTTPRequestMetadata, HTTPResponse, HTTPResponseSummary, MimeType
 from linksurf.common.payload import Payload
-from linksurf.components.base import LooperComponent
+from linksurf.components.base import Decision, LooperComponent
 from linksurf.components.downloader import Downloader
+from linksurf.components.downloader.filters import ContentLengthFilter, ContentTypeFilter
 from linksurf.events.bus import EventBus
 from tests.fakes.broker import FakeBroker
+
+
+async def test_content_type_filter_reads_response_header():
+    response = HTTPResponseSummary(200, {"Content-Type": "text/html; charset=utf-8"}, "utf-8", 1, 4, [])
+    payload = Payload(URL("https://example.com/"), response=response, metadata={"content_type": "text/plain"})
+
+    result = await ContentTypeFilter(allowed=[MimeType.HTML]).execute(payload)
+
+    assert result.error is None
+    assert result.decision is Decision.ALLOW
+    assert result.metadata == {"content_type": "text/html"}
+
+
+@pytest.mark.parametrize("headers, decision, metadata", [
+    ({"Content-Length": "4, 4"}, Decision.ALLOW, {"value": 4, "chunked": False}),
+    ({"Content-Length": "5"}, Decision.REJECT, {"value": 5, "chunked": False}),
+    ({"Transfer-Encoding": "chunked", "Content-Length": "invalid"}, Decision.ALLOW, {"value": None, "chunked": True}),
+    ({"Content-Length": "4, 5"}, None, None),
+])
+async def test_content_length_filter_reads_response_header(headers, decision, metadata):
+    response = HTTPResponseSummary(200, headers, "utf-8", 1, 4, [])
+    payload = Payload(URL("https://example.com/"), response=response)
+
+    result = await ContentLengthFilter(max_bytes=4).execute(payload)
+
+    assert result.decision is decision
+    if metadata is None:
+        assert result.error.message == "Invalid content length."
+        assert result.error.retriable is False
+    else:
+        assert result.error is None
+        assert result.metadata == {"content_length": metadata}
 
 
 class TestDownloader:
@@ -22,7 +55,6 @@ class TestDownloader:
     ):
         payload = Payload(URL("https://example.com/"), crawl_id="crawl")
         component = Downloader(FakeBroker(), AsyncMock())
-        component.middlewares = []
         component.filters = []
         request = HTTPRequest(payload.url.address, metadata=HTTPRequestMetadata("correlation", "Downloader"))
         response = HTTPResponse(payload.url.address, status_code, {"Content-Type": content_type}, b"body", "utf-8",

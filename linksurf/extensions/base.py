@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 class Extension:
     """
     Increment the application's behavior by implementing new components, services and listeners,
-    and also define new elements (rules, middlewares, filters, etc.) for the existing components.
+    and also define new elements (rules, filters, etc.) for the existing components.
 
     They serve as a drop-in behavior change that allows grouping related modifications in a single file.
 
