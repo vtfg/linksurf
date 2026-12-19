@@ -7,12 +7,15 @@ from tests.fakes.broker import FakeBroker
 
 
 class TestParser:
-    @pytest.mark.parametrize('language,expected', [('pt', 'pt'), ('en', 'en'), ('user-controlled-label', 'unknown')])
+    @pytest.mark.parametrize('language,code,expected', [
+        ('pt', 'pt', 'pt'), ('en', 'en', 'en'), ('user-controlled-label', 'user', 'unknown'),
+    ])
     async def test_measures_language_and_links_before_filtering(self, metrics, services, settings, listener,
-                                                              language, expected):
+                                                              language, code, expected):
         broker = FakeBroker()
         parser = Parser(broker)
-        payload = Payload(URL('https://example.com/'), crawl_id='crawl', content=Content('key', MimeType.HTML))
+        payload = Payload(URL('https://example.com/'), crawl_id='crawl', content=Content('key', MimeType.HTML),
+                          metadata={'language': 'stale'})
         html = (f'<html lang="{language}"><head><title>Page</title></head><body>'
                 '<a href="/next">First</a><a href="/next">Second</a></body></html>').encode()
         payload.response = HTTPResponseSummary(200, {'Content-Type': 'text/html'}, 'utf-8', 1, len(html), [])
@@ -24,6 +27,7 @@ class TestParser:
         error = await parser.parse(payload)
 
         assert error is None
+        assert payload.metadata['language'] == code
         assert metrics.registry.get_sample_value('linksurf_pipeline_urls_total', {'stage': 'parsed'}) == 1
         assert metrics.registry.get_sample_value('linksurf_content_languages_total', {'language': expected}) == 1
         assert metrics.registry.get_sample_value('linksurf_content_links_count') == 1

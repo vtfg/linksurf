@@ -36,8 +36,7 @@ class DomainStatus(StrEnum):
 
 @dataclass
 class DomainMetrics:
-    # counter of content languages identified by the LanguageDetectionFilter
-    # only populated by the LanguageFilter
+    # Counts content languages identified by LanguageFilter.
     languages: dict[str, int] = field(default_factory=dict)
 
 

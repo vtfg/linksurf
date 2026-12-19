@@ -17,7 +17,7 @@ from linksurf.components.parser.extractors.html import (
     MetadataExtractor,
     TextExtractor,
 )
-from linksurf.components.parser.filters import LanguageDetectionFilter, LanguageFilter
+from linksurf.components.parser.filters import LanguageFilter
 from linksurf.logger import Logger
 from linksurf.observability import metrics
 from linksurf.services import Services, BlobStorage, Cache
@@ -34,7 +34,6 @@ class Parser(ConsumerComponent):
         super().__init__(broker)
 
         self.filters = [
-            LanguageDetectionFilter(),
             LanguageFilter(allowed=[Language.PORTUGUESE]),
         ]
 

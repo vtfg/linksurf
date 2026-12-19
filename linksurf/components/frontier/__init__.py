@@ -9,10 +9,8 @@ from linksurf.components.base import ConsumerComponent
 from linksurf.components.frontier.deduplicators import URLDeduplicator
 from linksurf.components.frontier.filters import (
     CountryFilter,
-    CountryLookupFilter,
     DNSFilter,
     RobotsExclusionFilter,
-    RobotsLookupFilter,
 )
 from linksurf.components.frontier.prioritizers import MultiFactorPrioritizer
 from linksurf.components.frontier.rules import (
@@ -48,8 +46,6 @@ class Frontier(ConsumerComponent):
         self.deduplicator = URLDeduplicator()
         self.filters = [
             DNSFilter(),
-            CountryLookupFilter(),
-            RobotsLookupFilter(),
             CountryFilter(allowed=[Country.BRAZIL]),
             RobotsExclusionFilter(),
         ]

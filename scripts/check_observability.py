@@ -262,7 +262,7 @@ async def main():
                 assert {item['component'] for item in crawl['components']} == {'Frontier', 'Downloader', 'Parser', 'Storage'}
                 downloader = next(item for item in crawl['components'] if item['component'] == 'Downloader')
                 assert downloader['filters'][0] == {
-                    'name': 'ContentTypeHeaderFilter', 'outcome': 'success', 'metadata': {'content_type': 'text/html'},
+                    'name': 'ContentTypeFilter', 'outcome': 'success', 'metadata': {'content_type': 'text/html'},
                 }
         database = MongoDatabase(mongo_uri, 'linksurf_observability_check')
         await database.on_start(Settings())

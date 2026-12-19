@@ -5,25 +5,34 @@ from linksurf.common.types import Error
 from linksurf.components.base import Decision, Filter, FilterResponse
 
 
-class ContentTypeHeaderFilter(Filter):
-    """
-    Reads the URL's content type from the response headers.
-    """
+def content_type_from_header(value: str | None) -> str | None:
+    return value.split(";", 1)[0].strip() if value else None
+
+
+class ContentTypeFilter(Filter):
+    def __init__(self, allowed: list[MimeType]):
+        self.allowed = allowed
 
     async def execute(self, payload: Payload) -> FilterResponse:
-        raw = payload.response.headers.get("Content-Type")
-        mime_type = raw.split(";")[0].strip() if raw else None
+        content_type = content_type_from_header(payload.response.content_type)
 
-        if mime_type is None:
+        if content_type is None:
             return FilterResponse(error=Error("Unknown content type.", retriable=False))
 
-        return FilterResponse(decision=Decision.ALLOW, metadata={"content_type": mime_type})
+        decision = Decision.ALLOW if content_type in self.allowed else Decision.REJECT
+        return FilterResponse(decision=decision, metadata={"content_type": content_type})
 
 
-class ContentLengthHeaderFilter(Filter):
+class ContentLengthFilter(Filter):
     """
     Reads and parses the URL's content length from the response headers as bytes.
     """
+
+    def __init__(self, max_bytes: int = TEN_MEGABYTES_IN_BYTES):
+        if max_bytes > TEN_MEGABYTES_IN_BYTES:
+            raise ValueError(f"Defined maximum content length is higher than allowed (10MB).")
+
+        self.max_bytes = max_bytes
 
     async def execute(self, payload: Payload) -> FilterResponse:
         raw_length = payload.response.headers.get("Content-Length")
@@ -45,8 +54,9 @@ class ContentLengthHeaderFilter(Filter):
         except Exception as e:
             return FilterResponse(error=Error("Invalid content length.", retriable=False, exception=e))
 
+        decision = Decision.REJECT if length > self.max_bytes else Decision.ALLOW
         return FilterResponse(
-            decision=Decision.ALLOW, metadata={"content_length": {"value": length, "chunked": False}},
+            decision=decision, metadata={"content_length": {"value": length, "chunked": False}},
         )
 
     def _parse_length(self, raw: str) -> int:
@@ -69,34 +79,3 @@ class ContentLengthHeaderFilter(Filter):
             raise ValueError("Negative Content-Length")
 
         return size
-
-
-class ContentTypeFilter(Filter):
-    def __init__(self, allowed: list[MimeType]):
-        self.allowed = allowed
-
-    async def execute(self, payload: Payload) -> FilterResponse:
-        type = payload.get_metadata("content_type")
-
-        if type not in self.allowed:
-            return FilterResponse(decision=Decision.REJECT)
-
-        return FilterResponse(decision=Decision.ALLOW)
-
-
-class ContentLengthFilter(Filter):
-    def __init__(self, max_bytes: int = TEN_MEGABYTES_IN_BYTES):
-        if max_bytes > TEN_MEGABYTES_IN_BYTES:
-            raise ValueError(f"Defined maximum content length is higher than allowed (10MB).")
-
-        self.max_bytes = max_bytes
-
-    async def execute(self, payload: Payload) -> FilterResponse:
-        content_length = payload.get_metadata("content_length") or {}
-
-        value = content_length.get("value")
-
-        if value is not None and value > self.max_bytes:
-            return FilterResponse(decision=Decision.REJECT)
-
-        return FilterResponse(decision=Decision.ALLOW)

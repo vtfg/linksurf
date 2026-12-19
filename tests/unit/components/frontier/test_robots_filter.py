@@ -1,13 +1,13 @@
 from linksurf.common.models import URL, HTTPResponse, HTTPRequest
 from linksurf.common.payload import Payload
 from linksurf.components.base import Decision
-from linksurf.components.frontier.filters import REDIRECT_LOOP_STATUS_CODE, RobotsLookupFilter
+from linksurf.components.frontier.filters import REDIRECT_LOOP_STATUS_CODE, RobotsExclusionFilter
 from linksurf.services.cache import RobotsRecord, ONE_DAY_IN_SECONDS
 from linksurf.services.fetcher import MaxRedirectsError
 
-class TestRobotsLookupFilter:
+class TestRobotsExclusionFilter:
     async def test_assigns_properties_on_start(self, settings, services):
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
 
         await executor.on_start(settings, services)
 
@@ -17,7 +17,7 @@ class TestRobotsLookupFilter:
 
     async def test_uses_cached_record(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt",
@@ -40,7 +40,7 @@ class TestRobotsLookupFilter:
     async def test_returns_error_when_cache_lookup_fails(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
         exception = RuntimeError("Cache unavailable.")
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt", exception)
@@ -62,7 +62,7 @@ class TestRobotsLookupFilter:
     async def test_uses_freshly_fetched_record(self, settings, services):
         record: RobotsRecord | None = None
         payload = Payload(url=URL("https://example.com"))
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
 
@@ -112,7 +112,7 @@ class TestRobotsLookupFilter:
     async def test_ignores_text_if_fetched_record_status_code_is_not_200(self, settings, services):
         record: RobotsRecord | None = None
         payload = Payload(url=URL("https://example.com"))
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
 
@@ -162,7 +162,7 @@ class TestRobotsLookupFilter:
     async def test_returns_error_when_fetch_fails(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
         exception = RuntimeError("Fetch failed.")
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
 
@@ -190,7 +190,7 @@ class TestRobotsLookupFilter:
     async def test_returns_error_when_cache_write_fails(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
         exception = RuntimeError("Cache unavailable.")
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
 
@@ -231,7 +231,7 @@ class TestRobotsLookupFilter:
 
     async def test_returns_error_when_status_code_is_403(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt", RobotsRecord(status_code=403, content_type="text/html", text=""))
@@ -253,7 +253,7 @@ class TestRobotsLookupFilter:
 
     async def test_returns_error_when_status_code_is_429(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt", RobotsRecord(status_code=429, content_type="text/html", text=""))
@@ -277,7 +277,7 @@ class TestRobotsLookupFilter:
         exception = MaxRedirectsError()
         payload = Payload(url=URL("https://example.com"))
         record: RobotsRecord | None = None
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
 
@@ -314,7 +314,7 @@ class TestRobotsLookupFilter:
 
     async def test_permissive_when_status_code_is_404(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt", RobotsRecord(status_code=404, content_type="text/html", text=""))
@@ -335,7 +335,7 @@ class TestRobotsLookupFilter:
 
     async def test_blocks_when_status_code_is_500(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt", RobotsRecord(status_code=500, content_type="text/html", text=""))
@@ -344,7 +344,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.decision is Decision.ALLOW
+        assert response.decision is Decision.REJECT
         assert response.error is None
         assert response.metadata["robots"] == {
             "available": False, "can_fetch": False, "delay": None, "cache_hit": True,
@@ -356,7 +356,7 @@ class TestRobotsLookupFilter:
 
     async def test_permissive_when_content_type_is_not_plain_text(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt",
@@ -379,20 +379,20 @@ class TestRobotsLookupFilter:
 
     async def test_blocks_correctly_when_not_allowed(self, settings, services):
         payload = Payload(url=URL("https://example.com/protected"))
-        executor = RobotsLookupFilter()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt",
-                   RobotsRecord(status_code=200, content_type="text/plain", text="User-agent: *\nDisallow: /protected"))
+                   RobotsRecord(status_code=200, content_type="text/plain", text="User-agent: *\nDisallow: /protected\nCrawl-delay: 5"))
 
         await executor.on_start(settings, services)
 
         response = await executor.execute(payload)
 
-        assert response.decision is Decision.ALLOW
+        assert response.decision is Decision.REJECT
         assert response.error is None
         assert response.metadata["robots"] == {
-            "available": True, "can_fetch": False, "delay": None, "cache_hit": True,
+            "available": True, "can_fetch": False, "delay": 5, "cache_hit": True,
         }
         assert cache.calls == {
             "on_start": 1,

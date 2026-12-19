@@ -1,12 +1,12 @@
 import asyncio
 from urllib.robotparser import RobotFileParser
 
-from linksurf.common.models import Country, HTTPRequest, HTTPRequestMetadata, MimeType
+from linksurf.common.models import Country, HTTPRequest, HTTPRequestMetadata, MimeType, URL
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
 from linksurf.components.base import Decision, Filter, FilterResponse
-from linksurf.services import Services, Fetcher, Cache
+from linksurf.services import Cache, Fetcher, Services
 from linksurf.services.cache import ONE_DAY_IN_SECONDS, RobotsRecord
 from linksurf.services.fetcher import MaxRedirectsError
 from linksurf.utils.dns import check_domain_availability
@@ -17,96 +17,101 @@ from linksurf.utils.geoip import IPInfoClient
 REDIRECT_LOOP_STATUS_CODE = 0
 
 
+async def _reachable_ip(url: URL, cache: Cache, proxy: str | None) -> tuple[str | None, Error | None]:
+    try:
+        cached = await cache.get_domain_status(url.domain, url.port)
+    except Exception as e:
+        return None, Error("Cache lookup failed.", retriable=True, exception=e)
+
+    if cached is not None:
+        available, ip = cached
+    else:
+        available, ip = await asyncio.to_thread(check_domain_availability, url.domain, url.port, proxy=proxy)
+
+        try:
+            await cache.save_domain_status(url.domain, url.port, available, ip)
+        except Exception as e:
+            return None, Error("Cache write failed.", retriable=True, exception=e)
+
+    if not available or ip is None:
+        return None, Error("URL is invalid or unreachable.", retriable=True, delay_seconds=ONE_DAY_IN_SECONDS)
+
+    return ip, None
+
+
 class DNSFilter(Filter):
     """
-    Queries the website's DNS to check availability and IP.
+    Checks domain reachability and records the resolved IP address.
     """
-
-    proxy: str | None
-
-    cache: Cache
 
     async def on_start(self, settings: Settings, services: Services):
         self.proxy = settings.proxy
-
         self.cache = services.cache
 
     async def execute(self, payload: Payload) -> FilterResponse:
-        domain = payload.url.domain
-        port = payload.url.port
+        ip, error = await _reachable_ip(payload.url, self.cache, self.proxy)
 
-        try:
-            cached = await self.cache.get_domain_status(domain, port)
-        except Exception as e:
-            return FilterResponse(error=Error("Cache lookup failed.", retriable=True, exception=e))
-
-        if cached:
-            available, ip = cached
-        else:
-            available, ip = await asyncio.to_thread(check_domain_availability, domain, port, proxy=self.proxy)
-
-            try:
-                await self.cache.save_domain_status(domain, port, available, ip)
-            except Exception as e:
-                return FilterResponse(error=Error("Cache write failed.", retriable=True, exception=e))
-
-        if not available or ip is None:
-            return FilterResponse(error=Error(
-                "URL is invalid or unreachable.", retriable=True, delay_seconds=ONE_DAY_IN_SECONDS,
-            ))
+        if error is not None:
+            return FilterResponse(error=error)
 
         return FilterResponse(decision=Decision.ALLOW, metadata={"dns": {"available": True, "ip": ip}})
 
 
-class CountryLookupFilter(Filter):
+class CountryFilter(Filter):
     """
-    Guesses a domain's country.
-
-    Checks the domain's TLD first, if inconclusive falls back to geolocating the domain's IP via IPInfo's Lite API.
-    Reuses resolved IP from DNSFilter, so this filter must run after it.
+    Checks the domain's country using its TLD or the cached IP geolocation.
     """
 
-    cache: Cache
-
-    ipinfo: IPInfoClient
+    def __init__(self, allowed: list[Country]):
+        self.allowed = allowed
 
     async def on_start(self, settings: Settings, services: Services):
         self.cache = services.cache
-
+        self.proxy = settings.proxy
         self.ipinfo = IPInfoClient(services.fetcher, get_env("IPINFO_TOKEN"))
 
     async def execute(self, payload: Payload) -> FilterResponse:
-        domain = payload.url.domain
+        code, error = await self._country_code(payload)
 
-        if domain.endswith(".br"):
-            return FilterResponse(decision=Decision.ALLOW, metadata={"country": Country.BRAZIL.value})
+        if error is not None:
+            return FilterResponse(error=error)
 
-        code: str | None = None
+        decision = Decision.ALLOW if code in self.allowed else Decision.REJECT
+        return FilterResponse(decision=decision, metadata={"country": code})
 
-        dns = payload.get_metadata("dns") or {}
-        ip = dns.get("ip")
+    async def _country_code(self, payload: Payload) -> tuple[str | None, Error | None]:
+        url = payload.url
 
-        if ip is not None:
-            try:
-                found, code = await self.cache.get_domain_country(domain, payload.url.port)
-            except Exception as e:
-                return FilterResponse(error=Error("Cache lookup failed.", retriable=True, exception=e))
+        if url.domain.endswith(".br"):
+            return Country.BRAZIL.value, None
 
-            if not found:
-                try:
-                    code = await self.ipinfo.lookup(ip, payload.correlation_id, "Frontier")
-                except Exception as e:
-                    return FilterResponse(error=Error("GeoIP lookup failed.", retriable=True, exception=e))
+        try:
+            found, code = await self.cache.get_domain_country(url.domain, url.port)
+        except Exception as e:
+            return None, Error("Cache lookup failed.", retriable=True, exception=e)
 
-                try:
-                    await self.cache.save_domain_country(domain, payload.url.port, code)
-                except Exception as e:
-                    return FilterResponse(error=Error("Cache write failed.", retriable=True, exception=e))
+        if found:
+            return code, None
 
-        return FilterResponse(decision=Decision.ALLOW, metadata={"country": code})
+        ip, error = await _reachable_ip(url, self.cache, self.proxy)
+
+        if error is not None:
+            return None, error
+
+        try:
+            code = await self.ipinfo.lookup(ip, payload.correlation_id, "Frontier")
+        except Exception as e:
+            return None, Error("GeoIP lookup failed.", retriable=True, exception=e)
+
+        try:
+            await self.cache.save_domain_country(url.domain, url.port, code)
+        except Exception as e:
+            return None, Error("Cache write failed.", retriable=True, exception=e)
+
+        return code, None
 
 
-class RobotsLookupFilter(Filter):
+class RobotsExclusionFilter(Filter):
     """
     Queries the website's robots.txt file and ensures page can be accessed.
 
@@ -154,7 +159,8 @@ class RobotsLookupFilter(Filter):
         if error is not None:
             return FilterResponse(error=error)
 
-        return FilterResponse(decision=Decision.ALLOW, metadata={
+        decision = Decision.ALLOW if can_fetch else Decision.REJECT
+        return FilterResponse(decision=decision, metadata={
             "robots": {"available": available, "can_fetch": can_fetch, "delay": delay, "cache_hit": cached},
         })
 
@@ -221,39 +227,14 @@ class RobotsLookupFilter(Filter):
         return parser
 
 
-class CountryFilter(Filter):
-    def __init__(self, allowed: list[Country]):
-        self.allowed = allowed
-
-    async def execute(self, payload: Payload) -> FilterResponse:
-        code = payload.get_metadata("country")
-
-        try:
-            country = Country(code)
-        except ValueError:
-            country = None
-
-        if country not in self.allowed:
-            return FilterResponse(decision=Decision.REJECT)
-
-        return FilterResponse(decision=Decision.ALLOW)
-
-
 class URLExtensionFilter(Filter):
     def __init__(self, allowed: list[str]):
         self.allowed = allowed
 
     async def execute(self, payload: Payload) -> FilterResponse:
-        extension = payload.get_metadata("extension")
+        extension = payload.url.extension
 
         if extension not in self.allowed:
             return FilterResponse(decision=Decision.REJECT)
 
         return FilterResponse(decision=Decision.ALLOW)
-
-
-class RobotsExclusionFilter(Filter):
-    async def execute(self, payload: Payload) -> FilterResponse:
-        robots = dict(payload.get_metadata("robots"))
-
-        return FilterResponse(decision=Decision.ALLOW if robots.get("can_fetch", False) else Decision.REJECT)

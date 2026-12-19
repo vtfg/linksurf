@@ -6,9 +6,7 @@ from linksurf.common.types import Error
 from linksurf.components.base import Decision, FilterResponse, PrioritizerResponse, RuleResponse
 from linksurf.components.frontier import Frontier
 from linksurf.components.frontier.deduplicators import URLDeduplicator
-from linksurf.components.frontier.filters import (
-    CountryFilter, CountryLookupFilter, DNSFilter, RobotsExclusionFilter, RobotsLookupFilter,
-)
+from linksurf.components.frontier.filters import CountryFilter, DNSFilter, RobotsExclusionFilter
 from linksurf.components.frontier.prioritizers import MultiFactorPrioritizer
 from linksurf.components.frontier.rules import (
     BLOCKED_EXTENSIONS,
@@ -46,9 +44,9 @@ class TestFrontier:
         assert isinstance(component.deduplicator, URLDeduplicator)
 
         assert [type(filter) for filter in component.filters] == [
-            DNSFilter, CountryLookupFilter, RobotsLookupFilter, CountryFilter, RobotsExclusionFilter,
+            DNSFilter, CountryFilter, RobotsExclusionFilter,
         ]
-        assert component.filters[3].allowed == [Country.BRAZIL]
+        assert component.filters[1].allowed == [Country.BRAZIL]
 
         assert isinstance(component.prioritizer, MultiFactorPrioritizer)
 
