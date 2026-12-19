@@ -8,6 +8,7 @@ from linksurf.common.payload import Payload
 from linksurf.common.types import Error
 from linksurf.components.base import Decision, Component, RuleResponse, FilterResponse, PrioritizerResponse, \
     ConsumerComponent, LooperComponent
+from linksurf.events.bus import EventBus
 from linksurf.observability import Outcome, current_observation
 from tests.fakes.broker import FakeBroker
 from tests.fakes.executors import FakeRule, FakeDeduplicator, FakeFilter, FakePrioritizer
@@ -108,6 +109,8 @@ class TestBaseComponent:
         error = Error("Failed") if result == "returned_error" else None
         decision = Decision.REJECT if result == "rejected" else Decision.ALLOW
         response = response_type(decision=decision if error is None else None, error=error)
+        finish = AsyncMock()
+        EventBus().on(f"{kind}.finish", finish)
 
         if result in {"raised_error", "cancelled"}:
             failure = asyncio.CancelledError() if result == "cancelled" else ValueError("Failed")
@@ -122,6 +125,12 @@ class TestBaseComponent:
             actual = await getattr(component, method)(payload)
 
             assert actual == (decision is Decision.ALLOW if error is None else None, error)
+
+        if result in {"success", "rejected"}:
+            finish.assert_awaited_once()
+            assert finish.await_args.args[0].allowed is (result == "success")
+        else:
+            finish.assert_not_awaited()
 
         outcome = "success"
 

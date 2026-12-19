@@ -1,6 +1,7 @@
 import asyncio
 from urllib.robotparser import RobotFileParser
 
+from linksurf.common.constants import REDIRECT_LOOP_STATUS_CODE
 from linksurf.common.models import Country, HTTPRequest, HTTPRequestMetadata, MimeType, URL
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
@@ -12,9 +13,6 @@ from linksurf.services.fetcher import MaxRedirectsError
 from linksurf.utils.dns import check_domain_availability
 from linksurf.utils.env import get_env
 from linksurf.utils.geoip import IPInfoClient
-
-# sentinel status code used when robots.txt couldn't be fetched due to a redirect loop
-REDIRECT_LOOP_STATUS_CODE = 0
 
 
 async def _reachable_ip(url: URL, cache: Cache, proxy: str | None) -> tuple[str | None, Error | None]:

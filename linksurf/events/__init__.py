@@ -85,7 +85,7 @@ class RuleFinishEvent(EventMetadata):
     url: str
     component: str
     rule: str
-    passed: bool
+    allowed: bool
     name: Literal["rule.finish"] = field(default="rule.finish", init=False)
 
 
@@ -147,7 +147,7 @@ class FilterFinishEvent(EventMetadata):
     url: str
     component: str
     filter: str
-    passed: bool
+    allowed: bool
     name: Literal["filter.finish"] = field(default="filter.finish", init=False)
 
 

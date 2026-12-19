@@ -10,7 +10,7 @@ HTTP/queue and collector sections.
 - Component attempts: total executions by outcome, duration histograms
   and in-flight gauges.
 - Rules and filters: results by component, executor class, kind and outcome.
-  Rules and filters return `success` when passed and `rejected` when false.
+  Rule and filter finish events set `allowed` to true for `success` and false for `rejected`.
   Failures use `error`, and interrupted executions use `cancelled`.
   Executors skipped by an earlier result are not counted.
 - HTTP: fetches by final status code, status class and error category, total fetch duration and final response bytes.

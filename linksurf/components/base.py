@@ -210,7 +210,7 @@ class Component:
 
             await EventBus().emit(
                 RuleFinishEvent(correlation_id=correlation_id, url=url, component=component_name, rule=rule_name,
-                                passed=response.decision is Decision.ALLOW))
+                                allowed=response.decision is Decision.ALLOW))
 
             if response.decision is not Decision.ALLOW:
                 observation = current_observation()
@@ -351,7 +351,7 @@ class Component:
 
             await EventBus().emit(
                 FilterFinishEvent(correlation_id=correlation_id, url=url, component=component_name, filter=filter_name,
-                                  passed=response.decision is Decision.ALLOW))
+                                  allowed=response.decision is Decision.ALLOW))
 
             if response.decision is not Decision.ALLOW:
                 if observation is not None:
