@@ -1,14 +1,16 @@
 import asyncio
 import time
-from dataclasses import asdict, dataclass
+from copy import deepcopy
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Any, Awaitable, Callable, NamedTuple
 
 from linksurf.broker.base import Broker
-from linksurf.common.models import ComponentExecution, CrawlStatus
+from linksurf.common.models import ComponentExecution, CrawlStatus, FilterExecution
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
-from linksurf.common.types import Error, Response
+from linksurf.common.types import Error
 from linksurf.events.bus import EventBus
 from linksurf.logger import Logger
 from linksurf.observability import (
@@ -21,64 +23,65 @@ from linksurf.observability import (
 from linksurf.services import Database, Services
 
 
-class Executor:
+class Decision(Enum):
+    ALLOW = "allow"
+    REJECT = "reject"
+
+
+@dataclass(kw_only=True)
+class RuleResponse:
+    decision: Decision | None = None
+    error: Error | None = None
+
+
+class Rule:
     async def on_start(self, settings: Settings, services: Services):
         pass
 
     async def on_stop(self):
         pass
 
-    async def execute(self, payload: Payload):
-        raise NotImplementedError()
-
-
-class MiddlewareResponse(Response[Payload]):
-    pass
-
-
-# Enriches metadata
-class Middleware(Executor):
-    async def execute(self, payload: Payload) -> MiddlewareResponse:
-        raise NotImplementedError()
-
-
-class RuleResponse(Response[bool]):
-    pass
-
-
-class Rule(Executor):
     async def execute(self, payload: Payload) -> RuleResponse:
         raise NotImplementedError()
 
 
-class FilterResponse(Response[bool]):
-    pass
+@dataclass(kw_only=True)
+class FilterResponse:
+    decision: Decision | None = None
+    error: Error | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
-# Uses metadata to decide if URL should be skipped
-class Filter(Executor):
-    DEPENDS_ON: list[Middleware]
+class Filter:
+    async def on_start(self, settings: Settings, services: Services):
+        pass
+
+    async def on_stop(self):
+        pass
 
     async def execute(self, payload: Payload) -> FilterResponse:
         raise NotImplementedError()
 
 
-class PrioritizerResponse(Response[int]):
-    pass
+@dataclass(kw_only=True)
+class PrioritizerResponse:
+    priority: int | None = None
+    error: Error | None = None
 
 
-class Prioritizer(Executor):
+class Prioritizer:
+    async def on_start(self, settings: Settings, services: Services):
+        pass
+
+    async def on_stop(self):
+        pass
+
     async def execute(self, payload: Payload) -> PrioritizerResponse:
         raise NotImplementedError()
 
 
 class DeduplicatorCheckResponse(NamedTuple):
     seen: bool | None
-    error: Error | None
-
-
-@dataclass
-class DeduplicatorRegisterResponse:
     error: Error | None
 
 
@@ -103,7 +106,7 @@ class Component:
     """
     Base class for the pipeline component.
 
-    Defines functions for executing rules, deduplicators, middlewares, filters and prioritizers.
+    Defines functions for executing rules, deduplicators, filters and prioritizers.
     Emits all base events automatically.
     """
 
@@ -117,7 +120,6 @@ class Component:
 
         self.rules: list[Rule] = []
         self.deduplicator: Deduplicator | None = None
-        self.middlewares: list[Middleware] = []
         self.filters: list[Filter] = []
         self.prioritizer: Prioritizer | None = None
 
@@ -131,9 +133,8 @@ class Component:
             metrics.component_executions.labels(self.NAME, outcome.value)
 
         for kind, executors, outcomes in (
-            ("rule", self.rules, (Outcome.SUCCESS, Outcome.REJECTED, Outcome.ERROR, Outcome.CANCELLED)),
-            ("middleware", self.middlewares, (Outcome.SUCCESS, Outcome.ERROR, Outcome.CANCELLED)),
-            ("filter", self.filters, (Outcome.SUCCESS, Outcome.REJECTED, Outcome.ERROR, Outcome.CANCELLED)),
+                ("rule", self.rules, (Outcome.SUCCESS, Outcome.REJECTED, Outcome.ERROR, Outcome.CANCELLED)),
+                ("filter", self.filters, (Outcome.SUCCESS, Outcome.REJECTED, Outcome.ERROR, Outcome.CANCELLED)),
         ):
             for executor in executors:
                 for outcome in outcomes:
@@ -144,9 +145,6 @@ class Component:
 
         if self.deduplicator is not None:
             await self.deduplicator.on_start(settings, services)
-
-        for middleware in self.middlewares:
-            await middleware.on_start(settings, services)
 
         for filter in self.filters:
             await filter.on_start(settings, services)
@@ -160,9 +158,6 @@ class Component:
 
         if self.deduplicator is not None:
             await self.deduplicator.on_stop()
-
-        for middleware in self.middlewares:
-            await middleware.on_stop()
 
         for filter in self.filters:
             await filter.on_stop()
@@ -197,7 +192,7 @@ class Component:
                 response = await rule.execute(payload)
 
                 if response.error is None:
-                    outcome = Outcome.SUCCESS if response.data else Outcome.REJECTED
+                    outcome = Outcome.SUCCESS if response.decision is Decision.ALLOW else Outcome.REJECTED
             except asyncio.CancelledError:
                 outcome = Outcome.CANCELLED
 
@@ -215,9 +210,9 @@ class Component:
 
             await EventBus().emit(
                 RuleFinishEvent(correlation_id=correlation_id, url=url, component=component_name, rule=rule_name,
-                                passed=bool(response.data)))
+                                passed=response.decision is Decision.ALLOW))
 
-            if not response.data:
+            if response.decision is not Decision.ALLOW:
                 observation = current_observation()
 
                 if observation is not None:
@@ -298,63 +293,9 @@ class Component:
 
         return False, None
 
-    async def enrich(self, payload: Payload) -> Error | None:
-        """
-        Executes all middlewares. Updates payload in place.
-        """
-
-        from linksurf.events import (
-            MiddlewareErrorEvent,
-            MiddlewareFinishEvent,
-            MiddlewareStartEvent,
-        )
-
-        correlation_id = payload.correlation_id
-        url = payload.url.address
-        component_name = type(self).__name__
-
-        for middleware in self.middlewares:
-            middleware_name = type(middleware).__name__
-            metadata_snapshot = dict(payload.metadata)
-
-            await EventBus().emit(MiddlewareStartEvent(correlation_id=correlation_id, url=url, component=component_name,
-                                                       middleware=middleware_name))
-
-            outcome = Outcome.ERROR
-
-            try:
-                response = await middleware.execute(payload)
-
-                if response.error is None:
-                    outcome = Outcome.SUCCESS
-            except asyncio.CancelledError:
-                outcome = Outcome.CANCELLED
-
-                raise
-            finally:
-                metrics.executor_results.labels(component_name, "middleware", middleware_name, outcome).inc()
-
-            if response.error is not None:
-                await EventBus().emit(
-                    MiddlewareErrorEvent(correlation_id=correlation_id, url=url, component=component_name,
-                                         middleware=middleware_name,
-                                         error=response.error.message,
-                                         retriable=response.error.retriable,
-                                         exception=response.error.exception))
-
-                return response.error
-
-            metadata_diff = {k: v for k, v in payload.metadata.items() if metadata_snapshot.get(k) != v}
-
-            await EventBus().emit(
-                MiddlewareFinishEvent(correlation_id=correlation_id, url=url, component=component_name,
-                                      middleware=middleware_name, data=metadata_diff))
-
-        return None
-
     async def filter(self, payload: Payload) -> tuple[bool | None, Error | None]:
         """
-        Executes all middlewares and filters. Returns True if the component should continue executing.
+        Executes filters in order. Returns True if the component should continue executing.
         """
 
         from linksurf.events import (
@@ -367,10 +308,7 @@ class Component:
         url = payload.url.address
         component_name = type(self).__name__
 
-        error = await self.enrich(payload)
-
-        if error is not None:
-            return None, error
+        observation = current_observation()
 
         for filter in self.filters:
             filter_name = type(filter).__name__
@@ -379,18 +317,28 @@ class Component:
                 FilterStartEvent(correlation_id=correlation_id, url=url, component=component_name, filter=filter_name))
 
             outcome = Outcome.ERROR
+            response = None
 
             try:
                 response = await filter.execute(payload)
 
                 if response.error is None:
-                    outcome = Outcome.SUCCESS if response.data else Outcome.REJECTED
+                    outcome = Outcome.SUCCESS if response.decision is Decision.ALLOW else Outcome.REJECTED
             except asyncio.CancelledError:
                 outcome = Outcome.CANCELLED
 
                 raise
             finally:
                 metrics.executor_results.labels(component_name, "filter", filter_name, outcome).inc()
+
+                if observation is not None:
+                    observation.filters.append(FilterExecution(
+                        name=filter_name,
+                        outcome=outcome.value,
+                        metadata=deepcopy(response.metadata) if response is not None else {},
+                    ))
+
+            payload.metadata.update(response.metadata)
 
             if response.error is not None:
                 await EventBus().emit(
@@ -403,11 +351,9 @@ class Component:
 
             await EventBus().emit(
                 FilterFinishEvent(correlation_id=correlation_id, url=url, component=component_name, filter=filter_name,
-                                  passed=bool(response.data)))
+                                  passed=response.decision is Decision.ALLOW))
 
-            if not response.data:
-                observation = current_observation()
-
+            if response.decision is not Decision.ALLOW:
                 if observation is not None:
                     observation.set_outcome(Outcome.REJECTED)
 
@@ -452,7 +398,7 @@ class Component:
 
             return None, response.error
 
-        if response.data is None:
+        if response.priority is None:
             error = Error("Prioritizer gave empty response.", retriable=True)
 
             await EventBus().emit(PrioritizerErrorEvent(
@@ -468,18 +414,17 @@ class Component:
         await EventBus().emit(PrioritizerFinishEvent(
             correlation_id=correlation_id, url=url,
             component=component_name, prioritizer=prioritizer_name,
-            priority=response.data,
+            priority=response.priority,
         ))
 
-        return response.data, None
+        return response.priority, None
 
     def create_execution(self, payload: Payload, started_at: datetime, observation: Observation) -> ComponentExecution:
         return ComponentExecution(
             component=self.NAME,
             rules=[type(rule).__name__ for rule in self.rules],
             deduplicator=type(self.deduplicator).__name__ if self.deduplicator else None,
-            middlewares=[type(middleware).__name__ for middleware in self.middlewares],
-            filters=[type(filter).__name__ for filter in self.filters],
+            filters=observation.filters.copy(),
             retries=payload.retries,
             started_at=started_at,
             finished_at=datetime.now(timezone.utc),
@@ -567,9 +512,7 @@ class Component:
     async def _save_execution(self, payload: Payload, execution: ComponentExecution,
                               error: Error | None) -> None:
         """
-        Saves this component's execution into the payload's current crawl entry.
-
-        Frontier admission persists its execution and pending envelope atomically.
+        Save this component's execution into the payload's current crawl entry.
         """
 
         from linksurf.events import CrawlFinishEvent

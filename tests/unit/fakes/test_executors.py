@@ -2,14 +2,14 @@ import pytest
 
 from linksurf.common.models import URL
 from linksurf.common.payload import Payload
-from linksurf.components.base import FilterResponse
+from linksurf.components.base import Decision, FilterResponse
 from tests.fakes.executors import FakeExecutor, FakeFilter
 
 
 class TestFakeExecutor:
     async def test_records_executions_and_function_call_counts(self):
         payload = Payload(URL("https://example.com"))
-        response = FilterResponse(True, None)
+        response = FilterResponse(decision=Decision.ALLOW)
         executor = FakeFilter()
 
         executor.mock(response)
@@ -30,14 +30,14 @@ class TestFakeExecutor:
         payload = Payload(URL("https://example.com"))
         executor = FakeFilter()
 
-        executor.mock(FilterResponse(True, None))
+        executor.mock(FilterResponse(decision=Decision.ALLOW))
         first = await executor.execute(payload)
 
-        executor.mock(FilterResponse(False, None))
+        executor.mock(FilterResponse(decision=Decision.REJECT))
         second = await executor.execute(payload)
 
-        assert first.data == True
-        assert second.data == False
+        assert first.decision is Decision.ALLOW
+        assert second.decision is Decision.REJECT
         assert executor.executions == [payload, payload]
         assert executor.calls["execute"] == 2
 
@@ -59,13 +59,13 @@ class TestFakeExecutor:
         async def behavior(executed_payload):
             assert executed_payload is payload
 
-            return FilterResponse(False, None)
+            return FilterResponse(decision=Decision.REJECT)
 
         executor.mock(behavior)
 
         response = await executor.execute(payload)
 
-        assert response.data == False
+        assert response.decision is Decision.REJECT
 
     async def test_counts_private_function_calls(self):
         payload = Payload(URL("https://example.com"))

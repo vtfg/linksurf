@@ -1,104 +1,83 @@
-from linksurf.common.models import Country, URL
+import pytest
+
+from linksurf.common.models import Country, HTTPRequest, HTTPResponse, URL
 from linksurf.common.payload import Payload
-from linksurf.components.frontier.filters import CountryFilter, RobotsExclusionFilter, URLExtensionFilter
-from linksurf.components.frontier.middlewares import CountryMiddleware, RobotsExclusionMiddleware
+from linksurf.components.base import Decision
+from linksurf.components.frontier.filters import CountryFilter, DNSFilter, URLExtensionFilter
 
 
 class TestCountryFilter:
-    def test_initializes_with_passed_arguments(self):
-        filter = CountryFilter(allowed=[Country.BRAZIL, Country.USA])
+    @pytest.fixture(autouse=True)
+    def configure_ipinfo(self, monkeypatch):
+        monkeypatch.setenv("IPINFO_TOKEN", "test-token")
 
-        assert filter.allowed == [Country.BRAZIL, Country.USA]
-        assert filter.DEPENDS_ON == [CountryMiddleware]
+    @pytest.mark.parametrize("code, decision", [
+        ("BR", Decision.ALLOW), ("US", Decision.REJECT), ("ZZ", Decision.REJECT), (None, Decision.REJECT),
+    ])
+    async def test_uses_cached_country(self, code, decision, settings, services):
+        services.cache.mock("get_domain_country", (True, code))
+        executor = CountryFilter(allowed=[Country.BRAZIL])
+        await executor.on_start(settings, services)
 
-    async def test_filters_correctly(self):
-        payload1 = Payload(url=URL("https://example.com/"), metadata={"country": "BR"})
-        payload2 = Payload(url=URL("https://example.com/"), metadata={"country": "US"})
-        payload3 = Payload(url=URL("https://example.com/"), metadata={"country": "ZZ"})
-        payload4 = Payload(url=URL("https://example.com/"))
+        response = await executor.execute(Payload(URL("https://example.com/"), metadata={"country": "US"}))
 
-        filter = CountryFilter(allowed=[Country.BRAZIL])
+        assert response.error is None
+        assert response.decision is decision
+        assert response.metadata == {"country": code}
 
-        response1 = await filter.execute(payload1)
+    async def test_uses_brazilian_tld(self, settings, services):
+        executor = CountryFilter(allowed=[Country.BRAZIL])
+        await executor.on_start(settings, services)
 
-        assert response1.error is None
-        assert response1.data is True
+        response = await executor.execute(Payload(URL("https://example.com.br/")))
 
-        response2 = await filter.execute(payload2)
+        assert response.decision is Decision.ALLOW
+        assert response.metadata == {"country": "BR"}
 
-        assert response2.error is None
-        assert response2.data is False
+    async def test_resolves_ip_without_dns_filter(self, settings, services, monkeypatch):
+        ip = "192.0.2.1"
+        monkeypatch.setattr("linksurf.components.frontier.filters.check_domain_availability",
+                            lambda domain, port, *, proxy: (True, ip))
+        services.cache.mock("get_domain_country", (False, None))
+        services.cache.mock("get_domain_status", None)
+        services.cache.mock("save_domain_status", None)
+        services.cache.mock("save_domain_country", None)
 
-        response3 = await filter.execute(payload3)
+        def lookup(request: HTTPRequest):
+            assert f"/lite/{ip}/country_code" in request.url
+            return HTTPResponse(request.url, 200, {}, b"BR", "utf-8", 0, [], request)
 
-        assert response3.error is None
-        assert response3.data is False
+        services.fetcher.mock("http", lookup)
+        executor = CountryFilter(allowed=[Country.BRAZIL])
+        await executor.on_start(settings, services)
 
-        response4 = await filter.execute(payload4)
+        response = await executor.execute(Payload(URL("https://example.com/")))
 
-        assert response4.error is None
-        assert response4.data is False
-
-
-class TestURLExtensionFilter:
-    def test_initializes_with_passed_arguments(self):
-        filter = URLExtensionFilter(allowed=["html", "htm"])
-
-        assert filter.allowed == ["html", "htm"]
-
-    async def test_filters_correctly(self):
-        payload1 = Payload(url=URL("https://example.com/"), metadata={"extension": "html"})
-        payload2 = Payload(url=URL("https://example.com/"), metadata={"extension": "htm"})
-        payload3 = Payload(url=URL("https://example.com/"), metadata={"extension": "php"})
-        payload4 = Payload(url=URL("https://example.com/"))
-
-        filter = URLExtensionFilter(allowed=["html", "htm"])
-
-        response1 = await filter.execute(payload1)
-
-        assert response1.error is None
-        assert response1.data is True
-
-        response2 = await filter.execute(payload2)
-
-        assert response2.error is None
-        assert response2.data is True
-
-        response3 = await filter.execute(payload3)
-
-        assert response3.error is None
-        assert response3.data is False
-
-        response4 = await filter.execute(payload4)
-
-        assert response4.error is None
-        assert response4.data is False
+        assert response.error is None
+        assert response.decision is Decision.ALLOW
+        assert response.metadata == {"country": "BR"}
 
 
-class TestRobotsExclusionFilter:
-    def test_defines_dependency(self):
-        filter = RobotsExclusionFilter()
+async def test_dns_filter_reports_resolved_ip(settings, services):
+    services.cache.mock("get_domain_status", (True, "192.0.2.1"))
+    executor = DNSFilter()
+    await executor.on_start(settings, services)
 
-        assert filter.DEPENDS_ON == [RobotsExclusionMiddleware]
+    response = await executor.execute(Payload(URL("https://example.com/")))
 
-    async def test_filters_correctly(self):
-        payload1 = Payload(url=URL("https://example.com/"), metadata={"robots": {"can_fetch": True}})
-        payload2 = Payload(url=URL("https://example.com/"), metadata={"robots": {"can_fetch": False}})
-        payload3 = Payload(url=URL("https://example.com/"), metadata={"robots": {}})
+    assert response.decision is Decision.ALLOW
+    assert response.metadata == {"dns": {"available": True, "ip": "192.0.2.1"}}
 
-        filter = RobotsExclusionFilter()
 
-        response1 = await filter.execute(payload1)
+@pytest.mark.parametrize("path, decision", [
+    ("/index.HTML", Decision.ALLOW), ("/index.htm", Decision.ALLOW),
+    ("/index.php", Decision.REJECT), ("/", Decision.REJECT),
+])
+async def test_extension_filter_reads_url_path(path, decision):
+    executor = URLExtensionFilter(allowed=["html", "htm"])
+    payload = Payload(URL(f"https://example.com{path}"), metadata={"extension": "php"})
 
-        assert response1.error is None
-        assert response1.data is True
+    response = await executor.execute(payload)
 
-        response2 = await filter.execute(payload2)
-
-        assert response2.error is None
-        assert response2.data is False
-
-        response3 = await filter.execute(payload3)
-
-        assert response3.error is None
-        assert response3.data is False
+    assert response.error is None
+    assert response.decision is decision

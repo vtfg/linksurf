@@ -3,11 +3,10 @@ import pytest
 from linksurf.common.models import Country, URL
 from linksurf.common.payload import Payload
 from linksurf.common.types import Error
-from linksurf.components.base import FilterResponse, MiddlewareResponse, PrioritizerResponse, RuleResponse
+from linksurf.components.base import Decision, FilterResponse, PrioritizerResponse, RuleResponse
 from linksurf.components.frontier import Frontier
 from linksurf.components.frontier.deduplicators import URLDeduplicator
-from linksurf.components.frontier.filters import CountryFilter, RobotsExclusionFilter
-from linksurf.components.frontier.middlewares import CountryMiddleware, DNSMiddleware, RobotsExclusionMiddleware
+from linksurf.components.frontier.filters import CountryFilter, DNSFilter, RobotsExclusionFilter
 from linksurf.components.frontier.prioritizers import MultiFactorPrioritizer
 from linksurf.components.frontier.rules import (
     BLOCKED_EXTENSIONS,
@@ -19,7 +18,7 @@ from linksurf.components.frontier.rules import (
 from linksurf.services.database import URLModel
 from linksurf.utils.hashing import bucketize
 from tests.fakes.broker import FakeBroker
-from tests.fakes.executors import FakeFilter, FakeMiddleware, FakePrioritizer, FakeRule
+from tests.fakes.executors import FakeFilter, FakePrioritizer, FakeRule
 
 
 class TestFrontier:
@@ -44,15 +43,10 @@ class TestFrontier:
 
         assert isinstance(component.deduplicator, URLDeduplicator)
 
-        assert len(component.middlewares) == 3
-        assert isinstance(component.middlewares[0], DNSMiddleware)
-        assert isinstance(component.middlewares[1], CountryMiddleware)
-        assert isinstance(component.middlewares[2], RobotsExclusionMiddleware)
-
-        assert len(component.filters) == 2
-        assert isinstance(component.filters[0], CountryFilter)
-        assert component.filters[0].allowed == [Country.BRAZIL]
-        assert isinstance(component.filters[1], RobotsExclusionFilter)
+        assert [type(filter) for filter in component.filters] == [
+            DNSFilter, CountryFilter, RobotsExclusionFilter,
+        ]
+        assert component.filters[1].allowed == [Country.BRAZIL]
 
         assert isinstance(component.prioritizer, MultiFactorPrioritizer)
 
@@ -61,7 +55,6 @@ class TestFrontier:
         component = Frontier(broker)
         component.rules = []
         component.deduplicator = None
-        component.middlewares = []
         component.filters = []
         component.prioritizer = None
 
@@ -79,16 +72,14 @@ class TestFrontier:
     async def test_stops_when_rule_rejects_payload(self, settings, services, listener):
         payload = Payload(URL("https://example.com"))
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(False, None))
+        rule.mock(RuleResponse(decision=Decision.REJECT))
 
         await component.on_start(settings, services)
 
@@ -97,7 +88,6 @@ class TestFrontier:
         assert error is None
         assert payload.deduplicated is False
         assert rule.executions == [payload]
-        assert middleware.executions == []
         assert filter.executions == []
         assert prioritizer.executions == []
         assert services.cache.calls == {
@@ -118,16 +108,14 @@ class TestFrontier:
         payload = Payload(URL("https://example.com"))
         exception = RuntimeError("Rule failed.")
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(None, Error("Rule failed.", exception=exception)))
+        rule.mock(RuleResponse(error=Error("Rule failed.", exception=exception)))
 
         await component.on_start(settings, services)
 
@@ -138,7 +126,6 @@ class TestFrontier:
         assert error.exception is exception
         assert payload.deduplicated is False
         assert rule.executions == [payload]
-        assert middleware.executions == []
         assert filter.executions == []
         assert prioritizer.executions == []
         assert services.cache.calls == {
@@ -159,16 +146,14 @@ class TestFrontier:
         payload = Payload(URL("https://example.com"))
         exception = RuntimeError("Cache unavailable.")
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", exception)
 
         await component.on_start(settings, services)
@@ -181,7 +166,6 @@ class TestFrontier:
         assert error.exception is exception
         assert payload.deduplicated is False
         assert rule.executions == [payload]
-        assert middleware.executions == []
         assert filter.executions == []
         assert prioritizer.executions == []
         assert services.cache.calls == {
@@ -204,16 +188,14 @@ class TestFrontier:
     async def test_stops_when_url_was_already_seen(self, settings, services, listener):
         payload = Payload(URL("https://example.com"))
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", True)
 
         await component.on_start(settings, services)
@@ -223,7 +205,6 @@ class TestFrontier:
         assert error is None
         assert payload.deduplicated is True
         assert rule.executions == [payload]
-        assert middleware.executions == []
         assert filter.executions == []
         assert prioritizer.executions == []
         assert services.cache.calls == {
@@ -247,16 +228,14 @@ class TestFrontier:
         payload = Payload(URL("https://example.com"))
         exception = RuntimeError("Cache unavailable.")
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", exception)
 
@@ -270,7 +249,6 @@ class TestFrontier:
         assert error.exception is exception
         assert payload.deduplicated is False
         assert rule.executions == [payload]
-        assert middleware.executions == []
         assert filter.executions == []
         assert prioritizer.executions == []
         assert services.cache.calls == {
@@ -291,73 +269,20 @@ class TestFrontier:
             "deduplicator.error": 1,
         }
 
-    async def test_returns_middleware_error(self, settings, services, listener):
-        payload = Payload(URL("https://example.com"))
-        exception = RuntimeError("Middleware failed.")
-        rule = FakeRule()
-        middleware = FakeMiddleware()
-        filter = FakeFilter()
-        prioritizer = FakePrioritizer()
-        component = Frontier(FakeBroker())
-        component.rules = [rule]
-        component.middlewares = [middleware]
-        component.filters = [filter]
-        component.prioritizer = prioritizer
-
-        rule.mock(RuleResponse(True, None))
-        services.cache.mock("is_url_seen", False)
-        services.cache.mock("mark_url_seen", None)
-        middleware.mock(MiddlewareResponse(None, Error("Middleware failed.", exception=exception)))
-
-        await component.on_start(settings, services)
-
-        error = await component.run(payload, component.process)
-
-        assert error is not None
-        assert error.message == "Middleware failed."
-        assert error.exception is exception
-        assert payload.deduplicated is True
-        assert rule.executions == [payload]
-        assert middleware.executions == [payload]
-        assert filter.executions == []
-        assert prioritizer.executions == []
-        assert services.cache.calls == {
-            "on_start": 1,
-            "is_url_seen": 1,
-            "mark_url_seen": 1,
-        }
-        assert services.database.calls == {
-            "on_start": 1,
-        }
-        assert listener.calls == {
-            "component.start": 1,
-            "component.error": 1,
-            "component.subscribe": 1,
-            "rule.start": 1,
-            "rule.finish": 1,
-            "deduplicator.start": 1,
-            "deduplicator.finish": 1,
-            "middleware.start": 1,
-            "middleware.error": 1,
-        }
-
     async def test_stops_when_filter_rejects_payload(self, settings, services, listener):
         payload = Payload(URL("https://example.com"))
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        middleware.mock(MiddlewareResponse(payload, None))
-        filter.mock(FilterResponse(False, None))
+        filter.mock(FilterResponse(decision=Decision.REJECT))
 
         await component.on_start(settings, services)
 
@@ -366,7 +291,6 @@ class TestFrontier:
         assert error is None
         assert payload.deduplicated is True
         assert rule.executions == [payload]
-        assert middleware.executions == [payload]
         assert filter.executions == [payload]
         assert prioritizer.executions == []
         assert services.cache.calls == {
@@ -385,8 +309,6 @@ class TestFrontier:
             "rule.finish": 1,
             "deduplicator.start": 1,
             "deduplicator.finish": 1,
-            "middleware.start": 1,
-            "middleware.finish": 1,
             "filter.start": 1,
             "filter.finish": 1,
         }
@@ -395,20 +317,17 @@ class TestFrontier:
         payload = Payload(URL("https://example.com"))
         exception = RuntimeError("Filter failed.")
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        middleware.mock(MiddlewareResponse(payload, None))
-        filter.mock(FilterResponse(None, Error("Filter failed.", exception=exception)))
+        filter.mock(FilterResponse(error=Error("Filter failed.", exception=exception)))
 
         await component.on_start(settings, services)
 
@@ -419,7 +338,6 @@ class TestFrontier:
         assert error.exception is exception
         assert payload.deduplicated is True
         assert rule.executions == [payload]
-        assert middleware.executions == [payload]
         assert filter.executions == [payload]
         assert prioritizer.executions == []
         assert services.cache.calls == {
@@ -438,8 +356,6 @@ class TestFrontier:
             "rule.finish": 1,
             "deduplicator.start": 1,
             "deduplicator.finish": 1,
-            "middleware.start": 1,
-            "middleware.finish": 1,
             "filter.start": 1,
             "filter.error": 1,
         }
@@ -448,21 +364,18 @@ class TestFrontier:
         payload = Payload(URL("https://example.com"))
         exception = RuntimeError("Prioritizer failed.")
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        middleware.mock(MiddlewareResponse(payload, None))
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(None, Error("Prioritizer failed.", exception=exception)))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse(error=Error("Prioritizer failed.", exception=exception)))
 
         await component.on_start(settings, services)
 
@@ -473,7 +386,6 @@ class TestFrontier:
         assert error.exception is exception
         assert payload.priority == 0
         assert rule.executions == [payload]
-        assert middleware.executions == [payload]
         assert filter.executions == [payload]
         assert prioritizer.executions == [payload]
         assert services.database.calls == {
@@ -487,8 +399,6 @@ class TestFrontier:
             "rule.finish": 1,
             "deduplicator.start": 1,
             "deduplicator.finish": 1,
-            "middleware.start": 1,
-            "middleware.finish": 1,
             "filter.start": 1,
             "filter.finish": 1,
             "prioritizer.start": 1,
@@ -498,21 +408,18 @@ class TestFrontier:
     async def test_returns_error_when_prioritizer_has_no_result(self, settings, services, listener):
         payload = Payload(URL("https://example.com"))
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        middleware.mock(MiddlewareResponse(payload, None))
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(None, None))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse())
 
         await component.on_start(settings, services)
 
@@ -534,8 +441,6 @@ class TestFrontier:
             "rule.finish": 1,
             "deduplicator.start": 1,
             "deduplicator.finish": 1,
-            "middleware.start": 1,
-            "middleware.finish": 1,
             "filter.start": 1,
             "filter.finish": 1,
             "prioritizer.start": 1,
@@ -545,19 +450,16 @@ class TestFrontier:
     async def test_bypasses_deduplication_when_payload_was_already_checked(self, settings, services, listener):
         payload = Payload(URL("https://example.com"), deduplicated=True)
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
-        middleware.mock(MiddlewareResponse(payload, None))
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(3, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse(priority=3))
         services.database.mock("register_url", None)
         services.database.mock("save_domain", None)
 
@@ -584,8 +486,6 @@ class TestFrontier:
             "component.subscribe": 1,
             "rule.start": 1,
             "rule.finish": 1,
-            "middleware.start": 1,
-            "middleware.finish": 1,
             "filter.start": 1,
             "filter.finish": 1,
             "prioritizer.start": 1,
@@ -599,12 +499,10 @@ class TestFrontier:
         registered_urls = []
         saved_domains = []
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
@@ -614,12 +512,11 @@ class TestFrontier:
         async def save_domain(domain, bucket):
             saved_domains.append((domain, bucket))
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        middleware.mock(MiddlewareResponse(payload, None))
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(priority, None))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse(priority=priority))
         services.database.mock("register_url", register_url)
         services.database.mock("save_domain", save_domain)
 
@@ -660,7 +557,6 @@ class TestFrontier:
         assert restored.crawl_id == payload.crawl_id
         assert saved_domains == [(payload.url.domain, bucket)]
         assert rule.executions == [payload]
-        assert middleware.executions == [payload]
         assert filter.executions == [payload]
         assert prioritizer.executions == [payload]
         assert services.cache.calls == {
@@ -682,8 +578,6 @@ class TestFrontier:
             "rule.finish": 1,
             "deduplicator.start": 1,
             "deduplicator.finish": 1,
-            "middleware.start": 1,
-            "middleware.finish": 1,
             "filter.start": 1,
             "filter.finish": 1,
             "prioritizer.start": 1,
@@ -695,21 +589,18 @@ class TestFrontier:
         payload = Payload(URL("https://example.com"))
         exception = RuntimeError("Database unavailable.")
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        middleware.mock(MiddlewareResponse(payload, None))
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(3, None))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse(priority=3))
         services.database.mock("register_url", exception)
         services.database.mock("save_domain", None)
 
@@ -735,8 +626,6 @@ class TestFrontier:
             "rule.finish": 1,
             "deduplicator.start": 1,
             "deduplicator.finish": 1,
-            "middleware.start": 1,
-            "middleware.finish": 1,
             "filter.start": 1,
             "filter.finish": 1,
             "prioritizer.start": 1,
@@ -747,21 +636,18 @@ class TestFrontier:
         payload = Payload(URL("https://example.com"))
         exception = RuntimeError("Database unavailable.")
         rule = FakeRule()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
         component = Frontier(FakeBroker())
         component.rules = [rule]
-        component.middlewares = [middleware]
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        middleware.mock(MiddlewareResponse(payload, None))
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(3, None))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse(priority=3))
         services.database.mock("register_url", None)
         services.database.mock("save_domain", exception)
 
@@ -786,8 +672,6 @@ class TestFrontier:
             "rule.finish": 1,
             "deduplicator.start": 1,
             "deduplicator.finish": 1,
-            "middleware.start": 1,
-            "middleware.finish": 1,
             "filter.start": 1,
             "filter.finish": 1,
             "prioritizer.start": 1,

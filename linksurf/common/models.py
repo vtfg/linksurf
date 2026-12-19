@@ -221,12 +221,18 @@ class Language(str, Enum):
 
 
 @dataclass
+class FilterExecution:
+    name: str
+    outcome: str
+    metadata: dict[str, Any]
+
+
+@dataclass
 class ComponentExecution:
     component: str
     rules: list[str]
     deduplicator: str | None
-    middlewares: list[str]
-    filters: list[str]
+    filters: list[FilterExecution]
     outcome: str | None = None
     retries: int = 0
     # seen: bool | None -> future: response from Deduplicator (?!)
@@ -235,6 +241,10 @@ class ComponentExecution:
     retriable: bool | None = None
     started_at: datetime | None = None  # doesn't reset on retries
     finished_at: datetime | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ComponentExecution:
+        return cls(**{**data, "filters": [FilterExecution(**result) for result in data["filters"]]})
 
 
 class CrawlStatus(StrEnum):
@@ -319,7 +329,7 @@ class Crawl:
 
         return cls(
             id=data["id"],
-            components=[ComponentExecution(**component) for component in data["components"]],
+            components=[ComponentExecution.from_dict(component) for component in data["components"]],
             status=CrawlStatus(data.get("status", CrawlStatus.PENDING.value)),
             request=HTTPRequestSummary(**data["request"]) if data.get("request") else None,
             response=HTTPResponseSummary(

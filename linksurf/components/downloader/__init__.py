@@ -16,8 +16,9 @@ from linksurf.common.payload import Content, Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
 from linksurf.components.base import LooperComponent
-from linksurf.components.downloader.filters import ContentTypeFilter, ContentLengthFilter
-from linksurf.components.downloader.middlewares import ContentTypeMiddleware, ContentLengthMiddleware
+from linksurf.components.downloader.filters import (
+    ContentLengthFilter, ContentTypeFilter, content_type_from_header,
+)
 from linksurf.events import CrawlStartEvent
 from linksurf.events.bus import EventBus
 from linksurf.observability import current_observation, Outcome, metrics
@@ -39,10 +40,6 @@ class Downloader(LooperComponent):
 
         self.back_queue = back_queue
 
-        self.middlewares = [
-            ContentTypeMiddleware(),
-            ContentLengthMiddleware(),
-        ]
         self.filters = [
             ContentTypeFilter(allowed=[MimeType.HTML]),
             ContentLengthFilter(max_bytes=TEN_MEGABYTES_IN_BYTES),
@@ -111,8 +108,10 @@ class Downloader(LooperComponent):
 
         metrics.content_size.observe(len(response.body))
 
+        content_type = content_type_from_header(payload.response.content_type)
+
         try:
-            mime_type = MimeType((response.content_type or "").split(";", 1)[0].strip().lower())
+            mime_type = MimeType((content_type or "").lower())
         except ValueError:
             mime_type = MimeType.UNKNOWN
 
@@ -134,7 +133,6 @@ class Downloader(LooperComponent):
         if not proceed:
             return None
 
-        content_type = payload.get_metadata("content_type")
         key = f"{payload.url.domain}/{payload.url.hash}/{payload.crawl_id}"
 
         try:

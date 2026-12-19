@@ -1,43 +1,35 @@
 from linksurf.common.models import URL, HTTPResponse, HTTPRequest
 from linksurf.common.payload import Payload
-from linksurf.components.frontier import RobotsExclusionMiddleware
-from linksurf.components.frontier.middlewares import REDIRECT_LOOP_STATUS_CODE
+from linksurf.components.base import Decision
+from linksurf.components.frontier.filters import REDIRECT_LOOP_STATUS_CODE, RobotsExclusionFilter
 from linksurf.services.cache import RobotsRecord, ONE_DAY_IN_SECONDS
 from linksurf.services.fetcher import MaxRedirectsError
 
-# TODO: Create tests for other Middlewares
-"""
-DNSMiddleware uses socket and socks. It should use an interface instead of a function.
-
-CountryMiddleware's IPInfoClient response can be mocked through the Fetcher. 
-"""
-
-
-class TestRobotsExclusionMiddleware:
+class TestRobotsExclusionFilter:
     async def test_assigns_properties_on_start(self, settings, services):
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        assert middleware.identifier is settings.identifier
-        assert middleware.cache is services.cache
-        assert middleware.fetcher is services.fetcher
+        assert executor.identifier is settings.identifier
+        assert executor.cache is services.cache
+        assert executor.fetcher is services.fetcher
 
     async def test_uses_cached_record(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt",
                    RobotsRecord(status_code=200, content_type="text/plain", text="User-agent: *\nDisallow:"))
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is payload
+        assert response.decision is Decision.ALLOW
         assert response.error is None
-        assert payload.get_metadata("robots") == {
+        assert response.metadata["robots"] == {
             "available": True, "can_fetch": True, "delay": None, "cache_hit": True,
         }
         assert cache.calls == {
@@ -48,16 +40,16 @@ class TestRobotsExclusionMiddleware:
     async def test_returns_error_when_cache_lookup_fails(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
         exception = RuntimeError("Cache unavailable.")
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt", exception)
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is None
+        assert response.decision is None
         assert response.error is not None
         assert response.error.message == "Cache lookup failed."
         assert response.error.retriable is True
@@ -70,7 +62,7 @@ class TestRobotsExclusionMiddleware:
     async def test_uses_freshly_fetched_record(self, settings, services):
         record: RobotsRecord | None = None
         payload = Payload(url=URL("https://example.com"))
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
 
@@ -94,17 +86,17 @@ class TestRobotsExclusionMiddleware:
         cache.mock("save_domain_robots_txt", save_domain_robots_txt)
         fetcher.mock("http", http_request)
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is payload
+        assert response.decision is Decision.ALLOW
         assert response.error is None
         assert record is not None
         assert record.status_code == 200
         assert record.content_type == "text/plain"
         assert record.text == "User-agent: *\nDisallow:"
-        assert payload.get_metadata("robots") == {
+        assert response.metadata["robots"] == {
             "available": True, "can_fetch": True, "delay": None, "cache_hit": False,
         }
         assert cache.calls == {
@@ -120,7 +112,7 @@ class TestRobotsExclusionMiddleware:
     async def test_ignores_text_if_fetched_record_status_code_is_not_200(self, settings, services):
         record: RobotsRecord | None = None
         payload = Payload(url=URL("https://example.com"))
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
 
@@ -144,17 +136,17 @@ class TestRobotsExclusionMiddleware:
         cache.mock("save_domain_robots_txt", save_domain_robots_txt)
         fetcher.mock("http", http_request)
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is payload
+        assert response.decision is Decision.ALLOW
         assert response.error is None
         assert record is not None
         assert record.status_code == 404
         assert record.content_type == "text/html"
         assert record.text == ""
-        assert payload.get_metadata("robots") == {
+        assert response.metadata["robots"] == {
             "available": False, "can_fetch": True, "delay": None, "cache_hit": False,
         }
         assert cache.calls == {
@@ -170,18 +162,18 @@ class TestRobotsExclusionMiddleware:
     async def test_returns_error_when_fetch_fails(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
         exception = RuntimeError("Fetch failed.")
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
 
         cache.mock("get_domain_robots_txt", None)
         fetcher.mock("http", exception)
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is None
+        assert response.decision is None
         assert response.error is not None
         assert response.error.message == "HTTP fetch failed."
         assert response.error.retriable is True
@@ -198,7 +190,7 @@ class TestRobotsExclusionMiddleware:
     async def test_returns_error_when_cache_write_fails(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
         exception = RuntimeError("Cache unavailable.")
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
 
@@ -218,11 +210,11 @@ class TestRobotsExclusionMiddleware:
         cache.mock("save_domain_robots_txt", exception)
         fetcher.mock("http", http_request)
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is None
+        assert response.decision is None
         assert response.error is not None
         assert response.error.message == "Cache write failed."
         assert response.error.retriable is True
@@ -239,16 +231,16 @@ class TestRobotsExclusionMiddleware:
 
     async def test_returns_error_when_status_code_is_403(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt", RobotsRecord(status_code=403, content_type="text/html", text=""))
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is None
+        assert response.decision is None
         assert response.error is not None
         assert response.error.message == "Robots Exclusion Protocol access denied."
         assert response.error.retriable is True
@@ -261,16 +253,16 @@ class TestRobotsExclusionMiddleware:
 
     async def test_returns_error_when_status_code_is_429(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt", RobotsRecord(status_code=429, content_type="text/html", text=""))
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is None
+        assert response.decision is None
         assert response.error is not None
         assert response.error.message == "Robots Exclusion Protocol rate limited."
         assert response.error.retriable is True
@@ -285,7 +277,7 @@ class TestRobotsExclusionMiddleware:
         exception = MaxRedirectsError()
         payload = Payload(url=URL("https://example.com"))
         record: RobotsRecord | None = None
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
 
@@ -297,17 +289,17 @@ class TestRobotsExclusionMiddleware:
         cache.mock("save_domain_robots_txt", save_domain_robots_txt)
         fetcher.mock("http", exception)
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is payload
+        assert response.decision is Decision.ALLOW
         assert response.error is None
         assert record is not None
         assert record.status_code == REDIRECT_LOOP_STATUS_CODE
         assert record.content_type is None
         assert record.text == ""
-        assert payload.get_metadata("robots") == {
+        assert response.metadata["robots"] == {
             "available": False, "can_fetch": True, "delay": None, "cache_hit": False,
         }
         assert cache.calls == {
@@ -322,18 +314,18 @@ class TestRobotsExclusionMiddleware:
 
     async def test_permissive_when_status_code_is_404(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt", RobotsRecord(status_code=404, content_type="text/html", text=""))
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is payload
+        assert response.decision is Decision.ALLOW
         assert response.error is None
-        assert payload.get_metadata("robots") == {
+        assert response.metadata["robots"] == {
             "available": False, "can_fetch": True, "delay": None, "cache_hit": True,
         }
         assert cache.calls == {
@@ -343,18 +335,18 @@ class TestRobotsExclusionMiddleware:
 
     async def test_blocks_when_status_code_is_500(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt", RobotsRecord(status_code=500, content_type="text/html", text=""))
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is payload
+        assert response.decision is Decision.REJECT
         assert response.error is None
-        assert payload.get_metadata("robots") == {
+        assert response.metadata["robots"] == {
             "available": False, "can_fetch": False, "delay": None, "cache_hit": True,
         }
         assert cache.calls == {
@@ -364,20 +356,20 @@ class TestRobotsExclusionMiddleware:
 
     async def test_permissive_when_content_type_is_not_plain_text(self, settings, services):
         payload = Payload(url=URL("https://example.com"))
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt",
                    RobotsRecord(status_code=200, content_type="text/html; charset=utf-8",
                                 text="User-agent: *\nDisallow: /"))
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is payload
+        assert response.decision is Decision.ALLOW
         assert response.error is None
-        assert payload.get_metadata("robots") == {
+        assert response.metadata["robots"] == {
             "available": False, "can_fetch": True, "delay": None, "cache_hit": True,
         }
         assert cache.calls == {
@@ -387,20 +379,20 @@ class TestRobotsExclusionMiddleware:
 
     async def test_blocks_correctly_when_not_allowed(self, settings, services):
         payload = Payload(url=URL("https://example.com/protected"))
-        middleware = RobotsExclusionMiddleware()
+        executor = RobotsExclusionFilter()
         cache = services.cache
 
         cache.mock("get_domain_robots_txt",
-                   RobotsRecord(status_code=200, content_type="text/plain", text="User-agent: *\nDisallow: /protected"))
+                   RobotsRecord(status_code=200, content_type="text/plain", text="User-agent: *\nDisallow: /protected\nCrawl-delay: 5"))
 
-        await middleware.on_start(settings, services)
+        await executor.on_start(settings, services)
 
-        response = await middleware.execute(payload)
+        response = await executor.execute(payload)
 
-        assert response.data is payload
+        assert response.decision is Decision.REJECT
         assert response.error is None
-        assert payload.get_metadata("robots") == {
-            "available": True, "can_fetch": False, "delay": None, "cache_hit": True,
+        assert response.metadata["robots"] == {
+            "available": True, "can_fetch": False, "delay": 5, "cache_hit": True,
         }
         assert cache.calls == {
             "on_start": 1,
