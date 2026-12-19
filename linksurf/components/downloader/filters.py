@@ -1,7 +1,68 @@
 from linksurf.common.constants import TEN_MEGABYTES_IN_BYTES
 from linksurf.common.models import MimeType
 from linksurf.common.payload import Payload
+from linksurf.common.types import Error
 from linksurf.components.base import Filter, FilterResponse
+
+
+class ContentTypeHeaderFilter(Filter):
+    """
+    Reads the URL's content type from the response headers.
+    """
+
+    async def execute(self, payload: Payload) -> FilterResponse:
+        raw = payload.response.headers.get("Content-Type")
+        mime_type = raw.split(";")[0].strip() if raw else None
+
+        if mime_type is None:
+            return FilterResponse(None, Error("Unknown content type.", retriable=False))
+
+        return FilterResponse(True, None, {"content_type": mime_type})
+
+
+class ContentLengthHeaderFilter(Filter):
+    """
+    Reads and parses the URL's content length from the response headers as bytes.
+    """
+
+    async def execute(self, payload: Payload) -> FilterResponse:
+        raw_length = payload.response.headers.get("Content-Length")
+
+        chunked = "chunked" in payload.response.headers.get("Transfer-Encoding", "").lower()
+
+        if chunked:
+            return FilterResponse(True, None, {"content_length": {"value": None, "chunked": True}})
+
+        if raw_length is None:
+            return FilterResponse(True, None, {"content_length": {"value": None, "chunked": False}})
+
+        try:
+            length = self._parse_length(raw_length)
+        except Exception as e:
+            return FilterResponse(None, Error("Invalid content length.", retriable=False, exception=e))
+
+        return FilterResponse(True, None, {"content_length": {"value": length, "chunked": False}})
+
+    def _parse_length(self, raw: str) -> int:
+        if "," in raw:
+            parts = [p.strip() for p in raw.split(",")]
+
+            if len(set(parts)) > 1:
+                raise ValueError("Conflicting Content-Length headers")
+
+            value = parts[0]
+        else:
+            value = raw
+
+        try:
+            size = int(value)
+        except ValueError:
+            raise ValueError(f"Invalid Content-Length format: {value!r}")
+
+        if size < 0:
+            raise ValueError("Negative Content-Length")
+
+        return size
 
 
 class ContentTypeFilter(Filter):

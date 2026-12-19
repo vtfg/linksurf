@@ -6,11 +6,11 @@ import pytest
 from linksurf.common.models import URL
 from linksurf.common.payload import Payload
 from linksurf.common.types import Error
-from linksurf.components.base import Component, RuleResponse, MiddlewareResponse, FilterResponse, PrioritizerResponse, \
+from linksurf.components.base import Component, RuleResponse, FilterResponse, PrioritizerResponse, \
     ConsumerComponent, LooperComponent
 from linksurf.observability import Outcome, current_observation
 from tests.fakes.broker import FakeBroker
-from tests.fakes.executors import FakeRule, FakeDeduplicator, FakeMiddleware, FakeFilter, FakePrioritizer
+from tests.fakes.executors import FakeRule, FakeDeduplicator, FakeFilter, FakePrioritizer
 
 
 # TODO: Add tests for the _save_execution function
@@ -41,7 +41,6 @@ class TestBaseComponent:
     async def test_configured_component_and_executor_outcomes_start_at_zero(self, metrics, settings, services):
         component = Component(FakeBroker())
         component.rules = [FakeRule()]
-        component.middlewares = [FakeMiddleware()]
         component.filters = [FakeFilter()]
 
         await component.on_start(settings, services)
@@ -54,7 +53,6 @@ class TestBaseComponent:
 
         for kind, executor, outcomes in (
             ("rule", "FakeRule", ("success", "rejected", "error", "cancelled")),
-            ("middleware", "FakeMiddleware", ("success", "error", "cancelled")),
             ("filter", "FakeFilter", ("success", "rejected", "error", "cancelled")),
         ):
             for outcome in outcomes:
@@ -94,7 +92,6 @@ class TestBaseComponent:
 
     @pytest.mark.parametrize("kind,attribute,method,executor_type,response_type", [
         ("rule", "rules", "rule", FakeRule, RuleResponse),
-        ("middleware", "middlewares", "enrich", FakeMiddleware, MiddlewareResponse),
         ("filter", "filters", "filter", FakeFilter, FilterResponse),
     ])
     @pytest.mark.parametrize("result", ["success", "rejected", "returned_error", "raised_error", "cancelled"])
@@ -109,7 +106,7 @@ class TestBaseComponent:
         setattr(component, attribute, [executor])
         payload = Payload(URL("https://example.com"))
         error = Error("Failed") if result == "returned_error" else None
-        data = payload if kind == "middleware" else result != "rejected"
+        data = result != "rejected"
         response = response_type(data, error)
 
         if result in {"raised_error", "cancelled"}:
@@ -124,10 +121,7 @@ class TestBaseComponent:
             executor.mock(response)
             actual = await getattr(component, method)(payload)
 
-            if kind == "middleware":
-                assert actual is error
-            else:
-                assert actual == (data if error is None else None, error)
+            assert actual == (data if error is None else None, error)
 
         outcome = "success"
 
@@ -135,7 +129,7 @@ class TestBaseComponent:
             outcome = "error"
         elif result == "cancelled":
             outcome = "cancelled"
-        elif result == "rejected" and kind != "middleware":
+        elif result == "rejected":
             outcome = "rejected"
 
         labels = {
@@ -157,7 +151,6 @@ class TestBaseComponent:
         assert component.broker is broker
         assert len(component.rules) == 0
         assert component.deduplicator is None
-        assert len(component.middlewares) == 0
         assert len(component.filters) == 0
         assert component.deduplicator is None
         assert component.NAME == "FakeComponent"
@@ -174,11 +167,10 @@ class TestBaseComponent:
     async def test_assign_database_and_start_executors(self, settings, services):
         rule = FakeRule()
         deduplicator = FakeDeduplicator()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
 
-        executors = [rule, deduplicator, middleware, filter, prioritizer]
+        executors = [rule, deduplicator, filter, prioritizer]
 
         class FakeComponent(Component):
             def __init__(self, broker):
@@ -186,7 +178,6 @@ class TestBaseComponent:
 
                 self.rules = [rule]
                 self.deduplicator = deduplicator
-                self.middlewares = [middleware]
                 self.filters = [filter]
                 self.prioritizer = prioritizer
 
@@ -202,11 +193,10 @@ class TestBaseComponent:
     async def test_stop_executors(self, settings, services):
         rule = FakeRule()
         deduplicator = FakeDeduplicator()
-        middleware = FakeMiddleware()
         filter = FakeFilter()
         prioritizer = FakePrioritizer()
 
-        executors = [rule, deduplicator, middleware, filter, prioritizer]
+        executors = [rule, deduplicator, filter, prioritizer]
 
         class FakeComponent(Component):
             def __init__(self, broker):
@@ -214,7 +204,6 @@ class TestBaseComponent:
 
                 self.rules = [rule]
                 self.deduplicator = deduplicator
-                self.middlewares = [middleware]
                 self.filters = [filter]
                 self.prioritizer = prioritizer
 
@@ -313,53 +302,13 @@ class TestBaseComponent:
             "deduplicator.error": 1,
         }
 
-    async def test_executes_middleware_and_emit_events(self, settings, services, listener):
-        middleware = FakeMiddleware()
-
-        class FakeComponent(Component):
-            def __init__(self, broker):
-                super().__init__(broker)
-
-                self.middlewares = [middleware]
-
-        broker = FakeBroker()
-        component = FakeComponent(broker)
-
-        payload = Payload(url=URL("https://example.com"))
-
-        await component.on_start(settings, services)
-
-        middleware.mock(MiddlewareResponse(payload, None))
-        error = await component.enrich(payload)
-
-        assert error is None
-        assert middleware.executions == [payload]
-        assert listener.calls == {
-            "middleware.start": 1,
-            "middleware.finish": 1,
-        }
-
-        middleware.mock(MiddlewareResponse(None, Error("Something went wrong.")))
-        error = await component.enrich(payload)
-
-        assert error is not None
-        assert error.message == "Something went wrong."
-        assert middleware.executions == [payload, payload]
-        assert listener.calls == {
-            "middleware.start": 2,
-            "middleware.finish": 1,
-            "middleware.error": 1,
-        }
-
-    async def test_executes_middleware_filter_and_emit_events(self, settings, services, listener):
-        middleware = FakeMiddleware()
+    async def test_executes_filter_and_emit_events(self, settings, services, listener):
         filter = FakeFilter()
 
         class FakeComponent(Component):
             def __init__(self, broker):
                 super().__init__(broker)
 
-                self.middlewares = [middleware]
                 self.filters = [filter]
 
         broker = FakeBroker()
@@ -369,53 +318,39 @@ class TestBaseComponent:
 
         await component.on_start(settings, services)
 
-        middleware.mock(MiddlewareResponse(payload, None))
-        filter.mock(FilterResponse(True, None))
+        filter.mock(FilterResponse(True, None, {"country": "BR"}))
         proceed, error = await component.filter(payload)
 
         assert proceed is True
         assert error is None
-        assert middleware.executions == [payload]
+        assert payload.metadata == {"country": "BR"}
         assert filter.executions == [payload]
         assert listener.calls == {
-            "middleware.start": 1,
-            "middleware.finish": 1,
             "filter.start": 1,
             "filter.finish": 1,
         }
 
-        middleware.mock(MiddlewareResponse(payload, Error("Something went wrong.")))
-        filter.mock(FilterResponse(None, None))
+        filter.mock(FilterResponse(False, None))
         proceed, error = await component.filter(payload)
 
-        assert proceed is None
-        assert error is not None
-        assert error.message == "Something went wrong."
-        assert middleware.executions == [payload, payload]
-        assert filter.executions == [payload]
+        assert proceed is False
+        assert error is None
+        assert filter.executions == [payload, payload]
         assert listener.calls == {
-            "middleware.start": 2,
-            "middleware.finish": 1,
-            "middleware.error": 1,
-            "filter.start": 1,
-            "filter.finish": 1,
+            "filter.start": 2,
+            "filter.finish": 2,
         }
 
-        middleware.mock(MiddlewareResponse(payload, None))
         filter.mock(FilterResponse(None, Error("Something went wrong.")))
         proceed, error = await component.filter(payload)
 
         assert proceed is None
         assert error is not None
         assert error.message == "Something went wrong."
-        assert middleware.executions == [payload, payload, payload]
-        assert filter.executions == [payload, payload]
+        assert filter.executions == [payload, payload, payload]
         assert listener.calls == {
-            "middleware.start": 3,
-            "middleware.finish": 2,
-            "middleware.error": 1,
-            "filter.start": 2,
-            "filter.finish": 1,
+            "filter.start": 3,
+            "filter.finish": 2,
             "filter.error": 1,
         }
 

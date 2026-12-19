@@ -17,6 +17,8 @@ from prometheus_client import (
     ProcessCollector,
 )
 
+from linksurf.common.models import FilterExecution
+
 DURATION_BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60)
 QUEUE_BUCKETS = (0.1, 1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600)
 
@@ -61,7 +63,7 @@ class Metrics:
 
         self.executor_results = Counter(
             "linksurf_executor_results_total",
-            "Rule, middleware and filter results",
+            "Rule and filter results",
             ("component", "kind", "executor", "outcome"),
             registry=self.registry,
         )
@@ -237,6 +239,7 @@ class Metrics:
 class Observation:
     def __init__(self):
         self.outcome = Outcome.SUCCESS
+        self.filters: list[FilterExecution] = []
 
     def set_outcome(self, outcome: Outcome) -> None:
         if self.outcome not in {Outcome.ERROR, Outcome.CANCELLED}:

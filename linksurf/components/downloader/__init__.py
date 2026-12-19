@@ -16,8 +16,9 @@ from linksurf.common.payload import Content, Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
 from linksurf.components.base import LooperComponent
-from linksurf.components.downloader.filters import ContentTypeFilter, ContentLengthFilter
-from linksurf.components.downloader.middlewares import ContentTypeMiddleware, ContentLengthMiddleware
+from linksurf.components.downloader.filters import (
+    ContentLengthFilter, ContentLengthHeaderFilter, ContentTypeFilter, ContentTypeHeaderFilter,
+)
 from linksurf.events import CrawlStartEvent
 from linksurf.events.bus import EventBus
 from linksurf.observability import current_observation, Outcome, metrics
@@ -39,11 +40,9 @@ class Downloader(LooperComponent):
 
         self.back_queue = back_queue
 
-        self.middlewares = [
-            ContentTypeMiddleware(),
-            ContentLengthMiddleware(),
-        ]
         self.filters = [
+            ContentTypeHeaderFilter(),
+            ContentLengthHeaderFilter(),
             ContentTypeFilter(allowed=[MimeType.HTML]),
             ContentLengthFilter(max_bytes=TEN_MEGABYTES_IN_BYTES),
         ]

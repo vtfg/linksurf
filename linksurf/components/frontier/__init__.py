@@ -7,11 +7,12 @@ from linksurf.common.settings import Settings
 from linksurf.common.types import Error
 from linksurf.components.base import ConsumerComponent
 from linksurf.components.frontier.deduplicators import URLDeduplicator
-from linksurf.components.frontier.filters import CountryFilter, RobotsExclusionFilter
-from linksurf.components.frontier.middlewares import (
-    CountryMiddleware,
-    DNSMiddleware,
-    RobotsExclusionMiddleware,
+from linksurf.components.frontier.filters import (
+    CountryFilter,
+    CountryLookupFilter,
+    DNSFilter,
+    RobotsExclusionFilter,
+    RobotsLookupFilter,
 )
 from linksurf.components.frontier.prioritizers import MultiFactorPrioritizer
 from linksurf.components.frontier.rules import (
@@ -45,12 +46,10 @@ class Frontier(ConsumerComponent):
             BlockedDomainsRule(blocked=["google.com", "iana.org"]),
         ]
         self.deduplicator = URLDeduplicator()
-        self.middlewares = [
-            DNSMiddleware(),
-            CountryMiddleware(),
-            RobotsExclusionMiddleware(),
-        ]
         self.filters = [
+            DNSFilter(),
+            CountryLookupFilter(),
+            RobotsLookupFilter(),
             CountryFilter(allowed=[Country.BRAZIL]),
             RobotsExclusionFilter(),
         ]

@@ -22,7 +22,6 @@ class TestDownloader:
     ):
         payload = Payload(URL("https://example.com/"), crawl_id="crawl")
         component = Downloader(FakeBroker(), AsyncMock())
-        component.middlewares = []
         component.filters = []
         request = HTTPRequest(payload.url.address, metadata=HTTPRequestMetadata("correlation", "Downloader"))
         response = HTTPResponse(payload.url.address, status_code, {"Content-Type": content_type}, b"body", "utf-8",

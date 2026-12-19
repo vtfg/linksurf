@@ -1,7 +1,6 @@
 from linksurf.common.models import Country, URL
 from linksurf.common.payload import Payload
 from linksurf.components.frontier.filters import CountryFilter, RobotsExclusionFilter, URLExtensionFilter
-from linksurf.components.frontier.middlewares import CountryMiddleware, RobotsExclusionMiddleware
 
 
 class TestCountryFilter:
@@ -9,7 +8,6 @@ class TestCountryFilter:
         filter = CountryFilter(allowed=[Country.BRAZIL, Country.USA])
 
         assert filter.allowed == [Country.BRAZIL, Country.USA]
-        assert filter.DEPENDS_ON == [CountryMiddleware]
 
     async def test_filters_correctly(self):
         payload1 = Payload(url=URL("https://example.com/"), metadata={"country": "BR"})
@@ -76,11 +74,6 @@ class TestURLExtensionFilter:
 
 
 class TestRobotsExclusionFilter:
-    def test_defines_dependency(self):
-        filter = RobotsExclusionFilter()
-
-        assert filter.DEPENDS_ON == [RobotsExclusionMiddleware]
-
     async def test_filters_correctly(self):
         payload1 = Payload(url=URL("https://example.com/"), metadata={"robots": {"can_fetch": True}})
         payload2 = Payload(url=URL("https://example.com/"), metadata={"robots": {"can_fetch": False}})

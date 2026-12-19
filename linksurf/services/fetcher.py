@@ -105,7 +105,7 @@ class HTTPXFetcher(Fetcher):
     @staticmethod
     def _validate_proxy(proxy: str) -> None:
         """
-        SOCKS5 is required rather than preferred as DNSMiddleware resolves domains via SOCKS5's remote DNS.
+        Frontier's DNS filter uses SOCKS5 remote DNS.
         """
 
         try:

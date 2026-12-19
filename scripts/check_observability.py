@@ -97,8 +97,8 @@ async def verify_persistence(database, original):
     crawl = original['crawls'][0]
     url_hash = original['hash']
     now = datetime.now(timezone.utc)
-    later = ComponentExecution('Parser', [], None, [], [], started_at=now, finished_at=now, outcome='success')
-    older = ComponentExecution('Parser', [], None, [], [], started_at=now - timedelta(seconds=1),
+    later = ComponentExecution('Parser', [], None, [], started_at=now, finished_at=now, outcome='success')
+    older = ComponentExecution('Parser', [], None, [], started_at=now - timedelta(seconds=1),
                                finished_at=now - timedelta(seconds=1), outcome='error')
 
     await database.update_crawl(crawl['id'], later, {'status': 'in_progress'})
@@ -260,6 +260,10 @@ async def main():
             assert all(item['outcome'] == 'success' for item in crawl['components'])
             if crawl['status'] == 'succeeded':
                 assert {item['component'] for item in crawl['components']} == {'Frontier', 'Downloader', 'Parser', 'Storage'}
+                downloader = next(item for item in crawl['components'] if item['component'] == 'Downloader')
+                assert downloader['filters'][0] == {
+                    'name': 'ContentTypeHeaderFilter', 'outcome': 'success', 'metadata': {'content_type': 'text/html'},
+                }
         database = MongoDatabase(mongo_uri, 'linksurf_observability_check')
         await database.on_start(Settings())
         await verify_persistence(database, next(doc for doc in documents if doc['address'] == base + '/seed'))

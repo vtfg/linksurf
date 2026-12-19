@@ -38,14 +38,14 @@ async def main():
     if role == 'Frontier':
         component = Frontier(broker)
         # Local fixture avoids country/DNS/robots third-party dependencies.
-        component.middlewares = component.filters = []
+        component.filters = []
     elif role == 'Downloader':
         component = Downloader(broker, queue)
         await queue.on_start(services)
         queue.set_buckets(list(range(1, BUCKET_COUNT + 1)))
     elif role == 'Parser':
         component = Parser(broker)
-        component.middlewares = component.filters = []
+        component.filters = []
     else:
         component = Storage(broker)
     await component.on_start(settings, services)
