@@ -1,5 +1,6 @@
 from linksurf.common.models import Country, URL
 from linksurf.common.payload import Payload
+from linksurf.components.base import Decision
 from linksurf.components.frontier.filters import CountryFilter, RobotsExclusionFilter, URLExtensionFilter
 
 
@@ -20,22 +21,22 @@ class TestCountryFilter:
         response1 = await filter.execute(payload1)
 
         assert response1.error is None
-        assert response1.data is True
+        assert response1.decision is Decision.ALLOW
 
         response2 = await filter.execute(payload2)
 
         assert response2.error is None
-        assert response2.data is False
+        assert response2.decision is Decision.REJECT
 
         response3 = await filter.execute(payload3)
 
         assert response3.error is None
-        assert response3.data is False
+        assert response3.decision is Decision.REJECT
 
         response4 = await filter.execute(payload4)
 
         assert response4.error is None
-        assert response4.data is False
+        assert response4.decision is Decision.REJECT
 
 
 class TestURLExtensionFilter:
@@ -55,22 +56,22 @@ class TestURLExtensionFilter:
         response1 = await filter.execute(payload1)
 
         assert response1.error is None
-        assert response1.data is True
+        assert response1.decision is Decision.ALLOW
 
         response2 = await filter.execute(payload2)
 
         assert response2.error is None
-        assert response2.data is True
+        assert response2.decision is Decision.ALLOW
 
         response3 = await filter.execute(payload3)
 
         assert response3.error is None
-        assert response3.data is False
+        assert response3.decision is Decision.REJECT
 
         response4 = await filter.execute(payload4)
 
         assert response4.error is None
-        assert response4.data is False
+        assert response4.decision is Decision.REJECT
 
 
 class TestRobotsExclusionFilter:
@@ -84,14 +85,14 @@ class TestRobotsExclusionFilter:
         response1 = await filter.execute(payload1)
 
         assert response1.error is None
-        assert response1.data is True
+        assert response1.decision is Decision.ALLOW
 
         response2 = await filter.execute(payload2)
 
         assert response2.error is None
-        assert response2.data is False
+        assert response2.decision is Decision.REJECT
 
         response3 = await filter.execute(payload3)
 
         assert response3.error is None
-        assert response3.data is False
+        assert response3.decision is Decision.REJECT

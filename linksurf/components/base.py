@@ -1,15 +1,16 @@
 import asyncio
 import time
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Any, Awaitable, Callable, NamedTuple
 
 from linksurf.broker.base import Broker
 from linksurf.common.models import ComponentExecution, CrawlStatus, FilterExecution
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
-from linksurf.common.types import Error, Response
+from linksurf.common.types import Error
 from linksurf.events.bus import EventBus
 from linksurf.logger import Logger
 from linksurf.observability import (
@@ -22,54 +23,65 @@ from linksurf.observability import (
 from linksurf.services import Database, Services
 
 
-class Executor:
+class Decision(Enum):
+    ALLOW = "allow"
+    REJECT = "reject"
+
+
+@dataclass(kw_only=True)
+class RuleResponse:
+    decision: Decision | None = None
+    error: Error | None = None
+
+
+class Rule:
     async def on_start(self, settings: Settings, services: Services):
         pass
 
     async def on_stop(self):
         pass
 
-    async def execute(self, payload: Payload):
-        raise NotImplementedError()
-
-
-class RuleResponse(Response[bool]):
-    pass
-
-
-class Rule(Executor):
     async def execute(self, payload: Payload) -> RuleResponse:
         raise NotImplementedError()
 
 
-class FilterResponse(Response[bool]):
-    def __init__(self, data: bool | None, error: Error | None, metadata: dict[str, Any] | None = None):
-        super().__init__(data, error)
+@dataclass(kw_only=True)
+class FilterResponse:
+    decision: Decision | None = None
+    error: Error | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-        self.metadata = metadata if metadata is not None else {}
 
+class Filter:
+    async def on_start(self, settings: Settings, services: Services):
+        pass
 
-class Filter(Executor):
+    async def on_stop(self):
+        pass
+
     async def execute(self, payload: Payload) -> FilterResponse:
         raise NotImplementedError()
 
 
-class PrioritizerResponse(Response[int]):
-    pass
+@dataclass(kw_only=True)
+class PrioritizerResponse:
+    priority: int | None = None
+    error: Error | None = None
 
 
-class Prioritizer(Executor):
+class Prioritizer:
+    async def on_start(self, settings: Settings, services: Services):
+        pass
+
+    async def on_stop(self):
+        pass
+
     async def execute(self, payload: Payload) -> PrioritizerResponse:
         raise NotImplementedError()
 
 
 class DeduplicatorCheckResponse(NamedTuple):
     seen: bool | None
-    error: Error | None
-
-
-@dataclass
-class DeduplicatorRegisterResponse:
     error: Error | None
 
 
@@ -180,7 +192,7 @@ class Component:
                 response = await rule.execute(payload)
 
                 if response.error is None:
-                    outcome = Outcome.SUCCESS if response.data else Outcome.REJECTED
+                    outcome = Outcome.SUCCESS if response.decision is Decision.ALLOW else Outcome.REJECTED
             except asyncio.CancelledError:
                 outcome = Outcome.CANCELLED
 
@@ -198,9 +210,9 @@ class Component:
 
             await EventBus().emit(
                 RuleFinishEvent(correlation_id=correlation_id, url=url, component=component_name, rule=rule_name,
-                                passed=bool(response.data)))
+                                passed=response.decision is Decision.ALLOW))
 
-            if not response.data:
+            if response.decision is not Decision.ALLOW:
                 observation = current_observation()
 
                 if observation is not None:
@@ -311,7 +323,7 @@ class Component:
                 response = await filter.execute(payload)
 
                 if response.error is None:
-                    outcome = Outcome.SUCCESS if response.data else Outcome.REJECTED
+                    outcome = Outcome.SUCCESS if response.decision is Decision.ALLOW else Outcome.REJECTED
             except asyncio.CancelledError:
                 outcome = Outcome.CANCELLED
 
@@ -339,9 +351,9 @@ class Component:
 
             await EventBus().emit(
                 FilterFinishEvent(correlation_id=correlation_id, url=url, component=component_name, filter=filter_name,
-                                  passed=bool(response.data)))
+                                  passed=response.decision is Decision.ALLOW))
 
-            if not response.data:
+            if response.decision is not Decision.ALLOW:
                 if observation is not None:
                     observation.set_outcome(Outcome.REJECTED)
 
@@ -386,7 +398,7 @@ class Component:
 
             return None, response.error
 
-        if response.data is None:
+        if response.priority is None:
             error = Error("Prioritizer gave empty response.", retriable=True)
 
             await EventBus().emit(PrioritizerErrorEvent(
@@ -402,10 +414,10 @@ class Component:
         await EventBus().emit(PrioritizerFinishEvent(
             correlation_id=correlation_id, url=url,
             component=component_name, prioritizer=prioritizer_name,
-            priority=response.data,
+            priority=response.priority,
         ))
 
-        return response.data, None
+        return response.priority, None
 
     def create_execution(self, payload: Payload, started_at: datetime, observation: Observation) -> ComponentExecution:
         return ComponentExecution(

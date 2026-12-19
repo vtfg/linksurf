@@ -27,7 +27,7 @@ class MultiFactorPrioritizer(Prioritizer):
         try:
             metrics = await self.cache.get_domain_metrics(url.domain, url.port)
         except Exception as e:
-            return PrioritizerResponse(None, Error("Cache lookup failed.", retriable=True, exception=e))
+            return PrioritizerResponse(error=Error("Cache lookup failed.", retriable=True, exception=e))
 
         scores = [
             self._path_score(url.path_depth),
@@ -39,7 +39,7 @@ class MultiFactorPrioritizer(Prioritizer):
         priority = round(sum(scores) / len(scores))
         priority = max(MIN_QUEUE_PRIORITY, min(MAX_QUEUE_PRIORITY, priority))
 
-        return PrioritizerResponse(priority, None)
+        return PrioritizerResponse(priority=priority)
 
     def _path_score(self, path_depth: int) -> int:
         return max(MIN_QUEUE_PRIORITY, MAX_QUEUE_PRIORITY - path_depth)

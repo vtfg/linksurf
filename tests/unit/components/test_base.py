@@ -6,7 +6,7 @@ import pytest
 from linksurf.common.models import URL
 from linksurf.common.payload import Payload
 from linksurf.common.types import Error
-from linksurf.components.base import Component, RuleResponse, FilterResponse, PrioritizerResponse, \
+from linksurf.components.base import Decision, Component, RuleResponse, FilterResponse, PrioritizerResponse, \
     ConsumerComponent, LooperComponent
 from linksurf.observability import Outcome, current_observation
 from tests.fakes.broker import FakeBroker
@@ -106,8 +106,8 @@ class TestBaseComponent:
         setattr(component, attribute, [executor])
         payload = Payload(URL("https://example.com"))
         error = Error("Failed") if result == "returned_error" else None
-        data = result != "rejected"
-        response = response_type(data, error)
+        decision = Decision.REJECT if result == "rejected" else Decision.ALLOW
+        response = response_type(decision=decision if error is None else None, error=error)
 
         if result in {"raised_error", "cancelled"}:
             failure = asyncio.CancelledError() if result == "cancelled" else ValueError("Failed")
@@ -121,7 +121,7 @@ class TestBaseComponent:
             executor.mock(response)
             actual = await getattr(component, method)(payload)
 
-            assert actual == (data if error is None else None, error)
+            assert actual == (decision is Decision.ALLOW if error is None else None, error)
 
         outcome = "success"
 
@@ -231,7 +231,7 @@ class TestBaseComponent:
 
         await component.on_start(settings, services)
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         proceed, error = await component.rule(payload)
 
         assert proceed is True
@@ -242,7 +242,7 @@ class TestBaseComponent:
             "rule.finish": 1,
         }
 
-        rule.mock(RuleResponse(None, Error("Something went wrong.")))
+        rule.mock(RuleResponse(error=Error("Something went wrong.")))
         proceed, error = await component.rule(payload)
 
         assert proceed is None
@@ -318,7 +318,7 @@ class TestBaseComponent:
 
         await component.on_start(settings, services)
 
-        filter.mock(FilterResponse(True, None, {"country": "BR"}))
+        filter.mock(FilterResponse(decision=Decision.ALLOW, metadata={"country": "BR"}))
         proceed, error = await component.filter(payload)
 
         assert proceed is True
@@ -330,7 +330,7 @@ class TestBaseComponent:
             "filter.finish": 1,
         }
 
-        filter.mock(FilterResponse(False, None))
+        filter.mock(FilterResponse(decision=Decision.REJECT))
         proceed, error = await component.filter(payload)
 
         assert proceed is False
@@ -341,7 +341,7 @@ class TestBaseComponent:
             "filter.finish": 2,
         }
 
-        filter.mock(FilterResponse(None, Error("Something went wrong.")))
+        filter.mock(FilterResponse(error=Error("Something went wrong.")))
         proceed, error = await component.filter(payload)
 
         assert proceed is None
@@ -374,7 +374,7 @@ class TestBaseComponent:
 
         component.prioritizer = prioritizer
 
-        prioritizer.mock(PrioritizerResponse(5, None))
+        prioritizer.mock(PrioritizerResponse(priority=5))
         priority, error = await component.prioritize(payload)
 
         assert priority == 5
@@ -385,7 +385,7 @@ class TestBaseComponent:
             "prioritizer.finish": 1,
         }
 
-        prioritizer.mock(PrioritizerResponse(None, Error("Something went wrong.")))
+        prioritizer.mock(PrioritizerResponse(error=Error("Something went wrong.")))
         priority, error = await component.prioritize(payload)
 
         assert priority is None

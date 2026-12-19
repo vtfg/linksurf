@@ -1,5 +1,6 @@
 from linksurf.common.models import URL, HTTPResponse, HTTPRequest
 from linksurf.common.payload import Payload
+from linksurf.components.base import Decision
 from linksurf.components.frontier.filters import REDIRECT_LOOP_STATUS_CODE, RobotsLookupFilter
 from linksurf.services.cache import RobotsRecord, ONE_DAY_IN_SECONDS
 from linksurf.services.fetcher import MaxRedirectsError
@@ -26,7 +27,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is True
+        assert response.decision is Decision.ALLOW
         assert response.error is None
         assert response.metadata["robots"] == {
             "available": True, "can_fetch": True, "delay": None, "cache_hit": True,
@@ -48,7 +49,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is None
+        assert response.decision is None
         assert response.error is not None
         assert response.error.message == "Cache lookup failed."
         assert response.error.retriable is True
@@ -89,7 +90,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is True
+        assert response.decision is Decision.ALLOW
         assert response.error is None
         assert record is not None
         assert record.status_code == 200
@@ -139,7 +140,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is True
+        assert response.decision is Decision.ALLOW
         assert response.error is None
         assert record is not None
         assert record.status_code == 404
@@ -172,7 +173,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is None
+        assert response.decision is None
         assert response.error is not None
         assert response.error.message == "HTTP fetch failed."
         assert response.error.retriable is True
@@ -213,7 +214,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is None
+        assert response.decision is None
         assert response.error is not None
         assert response.error.message == "Cache write failed."
         assert response.error.retriable is True
@@ -239,7 +240,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is None
+        assert response.decision is None
         assert response.error is not None
         assert response.error.message == "Robots Exclusion Protocol access denied."
         assert response.error.retriable is True
@@ -261,7 +262,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is None
+        assert response.decision is None
         assert response.error is not None
         assert response.error.message == "Robots Exclusion Protocol rate limited."
         assert response.error.retriable is True
@@ -292,7 +293,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is True
+        assert response.decision is Decision.ALLOW
         assert response.error is None
         assert record is not None
         assert record.status_code == REDIRECT_LOOP_STATUS_CODE
@@ -322,7 +323,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is True
+        assert response.decision is Decision.ALLOW
         assert response.error is None
         assert response.metadata["robots"] == {
             "available": False, "can_fetch": True, "delay": None, "cache_hit": True,
@@ -343,7 +344,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is True
+        assert response.decision is Decision.ALLOW
         assert response.error is None
         assert response.metadata["robots"] == {
             "available": False, "can_fetch": False, "delay": None, "cache_hit": True,
@@ -366,7 +367,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is True
+        assert response.decision is Decision.ALLOW
         assert response.error is None
         assert response.metadata["robots"] == {
             "available": False, "can_fetch": True, "delay": None, "cache_hit": True,
@@ -388,7 +389,7 @@ class TestRobotsLookupFilter:
 
         response = await executor.execute(payload)
 
-        assert response.data is True
+        assert response.decision is Decision.ALLOW
         assert response.error is None
         assert response.metadata["robots"] == {
             "available": True, "can_fetch": False, "delay": None, "cache_hit": True,

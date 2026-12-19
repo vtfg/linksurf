@@ -2,7 +2,7 @@ from linksurf.common.constants import TEN_MEGABYTES_IN_BYTES
 from linksurf.common.models import MimeType
 from linksurf.common.payload import Payload
 from linksurf.common.types import Error
-from linksurf.components.base import Filter, FilterResponse
+from linksurf.components.base import Decision, Filter, FilterResponse
 
 
 class ContentTypeHeaderFilter(Filter):
@@ -15,9 +15,9 @@ class ContentTypeHeaderFilter(Filter):
         mime_type = raw.split(";")[0].strip() if raw else None
 
         if mime_type is None:
-            return FilterResponse(None, Error("Unknown content type.", retriable=False))
+            return FilterResponse(error=Error("Unknown content type.", retriable=False))
 
-        return FilterResponse(True, None, {"content_type": mime_type})
+        return FilterResponse(decision=Decision.ALLOW, metadata={"content_type": mime_type})
 
 
 class ContentLengthHeaderFilter(Filter):
@@ -31,17 +31,23 @@ class ContentLengthHeaderFilter(Filter):
         chunked = "chunked" in payload.response.headers.get("Transfer-Encoding", "").lower()
 
         if chunked:
-            return FilterResponse(True, None, {"content_length": {"value": None, "chunked": True}})
+            return FilterResponse(
+                decision=Decision.ALLOW, metadata={"content_length": {"value": None, "chunked": True}},
+            )
 
         if raw_length is None:
-            return FilterResponse(True, None, {"content_length": {"value": None, "chunked": False}})
+            return FilterResponse(
+                decision=Decision.ALLOW, metadata={"content_length": {"value": None, "chunked": False}},
+            )
 
         try:
             length = self._parse_length(raw_length)
         except Exception as e:
-            return FilterResponse(None, Error("Invalid content length.", retriable=False, exception=e))
+            return FilterResponse(error=Error("Invalid content length.", retriable=False, exception=e))
 
-        return FilterResponse(True, None, {"content_length": {"value": length, "chunked": False}})
+        return FilterResponse(
+            decision=Decision.ALLOW, metadata={"content_length": {"value": length, "chunked": False}},
+        )
 
     def _parse_length(self, raw: str) -> int:
         if "," in raw:
@@ -73,9 +79,9 @@ class ContentTypeFilter(Filter):
         type = payload.get_metadata("content_type")
 
         if type not in self.allowed:
-            return FilterResponse(False, None)
+            return FilterResponse(decision=Decision.REJECT)
 
-        return FilterResponse(True, None)
+        return FilterResponse(decision=Decision.ALLOW)
 
 
 class ContentLengthFilter(Filter):
@@ -91,6 +97,6 @@ class ContentLengthFilter(Filter):
         value = content_length.get("value")
 
         if value is not None and value > self.max_bytes:
-            return FilterResponse(False, None)
+            return FilterResponse(decision=Decision.REJECT)
 
-        return FilterResponse(True, None)
+        return FilterResponse(decision=Decision.ALLOW)

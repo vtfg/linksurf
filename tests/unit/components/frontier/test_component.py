@@ -3,7 +3,7 @@ import pytest
 from linksurf.common.models import Country, URL
 from linksurf.common.payload import Payload
 from linksurf.common.types import Error
-from linksurf.components.base import FilterResponse, PrioritizerResponse, RuleResponse
+from linksurf.components.base import Decision, FilterResponse, PrioritizerResponse, RuleResponse
 from linksurf.components.frontier import Frontier
 from linksurf.components.frontier.deduplicators import URLDeduplicator
 from linksurf.components.frontier.filters import (
@@ -81,7 +81,7 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(False, None))
+        rule.mock(RuleResponse(decision=Decision.REJECT))
 
         await component.on_start(settings, services)
 
@@ -117,7 +117,7 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(None, Error("Rule failed.", exception=exception)))
+        rule.mock(RuleResponse(error=Error("Rule failed.", exception=exception)))
 
         await component.on_start(settings, services)
 
@@ -155,7 +155,7 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", exception)
 
         await component.on_start(settings, services)
@@ -197,7 +197,7 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", True)
 
         await component.on_start(settings, services)
@@ -237,7 +237,7 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", exception)
 
@@ -281,10 +281,10 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        filter.mock(FilterResponse(False, None))
+        filter.mock(FilterResponse(decision=Decision.REJECT))
 
         await component.on_start(settings, services)
 
@@ -326,10 +326,10 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        filter.mock(FilterResponse(None, Error("Filter failed.", exception=exception)))
+        filter.mock(FilterResponse(error=Error("Filter failed.", exception=exception)))
 
         await component.on_start(settings, services)
 
@@ -373,11 +373,11 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(None, Error("Prioritizer failed.", exception=exception)))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse(error=Error("Prioritizer failed.", exception=exception)))
 
         await component.on_start(settings, services)
 
@@ -417,11 +417,11 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(None, None))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse())
 
         await component.on_start(settings, services)
 
@@ -459,9 +459,9 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(3, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse(priority=3))
         services.database.mock("register_url", None)
         services.database.mock("save_domain", None)
 
@@ -514,11 +514,11 @@ class TestFrontier:
         async def save_domain(domain, bucket):
             saved_domains.append((domain, bucket))
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(priority, None))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse(priority=priority))
         services.database.mock("register_url", register_url)
         services.database.mock("save_domain", save_domain)
 
@@ -598,11 +598,11 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(3, None))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse(priority=3))
         services.database.mock("register_url", exception)
         services.database.mock("save_domain", None)
 
@@ -645,11 +645,11 @@ class TestFrontier:
         component.filters = [filter]
         component.prioritizer = prioritizer
 
-        rule.mock(RuleResponse(True, None))
+        rule.mock(RuleResponse(decision=Decision.ALLOW))
         services.cache.mock("is_url_seen", False)
         services.cache.mock("mark_url_seen", None)
-        filter.mock(FilterResponse(True, None))
-        prioritizer.mock(PrioritizerResponse(3, None))
+        filter.mock(FilterResponse(decision=Decision.ALLOW))
+        prioritizer.mock(PrioritizerResponse(priority=3))
         services.database.mock("register_url", None)
         services.database.mock("save_domain", exception)
 

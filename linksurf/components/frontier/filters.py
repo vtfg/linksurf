@@ -5,7 +5,7 @@ from linksurf.common.models import Country, HTTPRequest, HTTPRequestMetadata, Mi
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
-from linksurf.components.base import Filter, FilterResponse
+from linksurf.components.base import Decision, Filter, FilterResponse
 from linksurf.services import Services, Fetcher, Cache
 from linksurf.services.cache import ONE_DAY_IN_SECONDS, RobotsRecord
 from linksurf.services.fetcher import MaxRedirectsError
@@ -38,7 +38,7 @@ class DNSFilter(Filter):
         try:
             cached = await self.cache.get_domain_status(domain, port)
         except Exception as e:
-            return FilterResponse(None, Error("Cache lookup failed.", retriable=True, exception=e))
+            return FilterResponse(error=Error("Cache lookup failed.", retriable=True, exception=e))
 
         if cached:
             available, ip = cached
@@ -48,13 +48,14 @@ class DNSFilter(Filter):
             try:
                 await self.cache.save_domain_status(domain, port, available, ip)
             except Exception as e:
-                return FilterResponse(None, Error("Cache write failed.", retriable=True, exception=e))
+                return FilterResponse(error=Error("Cache write failed.", retriable=True, exception=e))
 
         if not available or ip is None:
-            return FilterResponse(None, Error("URL is invalid or unreachable.", retriable=True,
-                                                  delay_seconds=ONE_DAY_IN_SECONDS))
+            return FilterResponse(error=Error(
+                "URL is invalid or unreachable.", retriable=True, delay_seconds=ONE_DAY_IN_SECONDS,
+            ))
 
-        return FilterResponse(True, None, {"dns": {"available": True, "ip": ip}})
+        return FilterResponse(decision=Decision.ALLOW, metadata={"dns": {"available": True, "ip": ip}})
 
 
 class CountryLookupFilter(Filter):
@@ -78,7 +79,7 @@ class CountryLookupFilter(Filter):
         domain = payload.url.domain
 
         if domain.endswith(".br"):
-            return FilterResponse(True, None, {"country": Country.BRAZIL.value})
+            return FilterResponse(decision=Decision.ALLOW, metadata={"country": Country.BRAZIL.value})
 
         code: str | None = None
 
@@ -89,20 +90,20 @@ class CountryLookupFilter(Filter):
             try:
                 found, code = await self.cache.get_domain_country(domain, payload.url.port)
             except Exception as e:
-                return FilterResponse(None, Error("Cache lookup failed.", retriable=True, exception=e))
+                return FilterResponse(error=Error("Cache lookup failed.", retriable=True, exception=e))
 
             if not found:
                 try:
                     code = await self.ipinfo.lookup(ip, payload.correlation_id, "Frontier")
                 except Exception as e:
-                    return FilterResponse(None, Error("GeoIP lookup failed.", retriable=True, exception=e))
+                    return FilterResponse(error=Error("GeoIP lookup failed.", retriable=True, exception=e))
 
                 try:
                     await self.cache.save_domain_country(domain, payload.url.port, code)
                 except Exception as e:
-                    return FilterResponse(None, Error("Cache write failed.", retriable=True, exception=e))
+                    return FilterResponse(error=Error("Cache write failed.", retriable=True, exception=e))
 
-        return FilterResponse(True, None, {"country": code})
+        return FilterResponse(decision=Decision.ALLOW, metadata={"country": code})
 
 
 class RobotsLookupFilter(Filter):
@@ -131,7 +132,7 @@ class RobotsLookupFilter(Filter):
         try:
             record = await self.cache.get_domain_robots_txt(payload.url.domain, payload.url.port)
         except Exception as e:
-            return FilterResponse(None, Error("Cache lookup failed.", retriable=True, exception=e))
+            return FilterResponse(error=Error("Cache lookup failed.", retriable=True, exception=e))
 
         cached = record is not None
 
@@ -139,21 +140,21 @@ class RobotsLookupFilter(Filter):
             record, error = await self._fetch(payload)
 
             if error is not None:
-                return FilterResponse(None, error)
+                return FilterResponse(error=error)
 
             try:
                 await self.cache.save_domain_robots_txt(payload.url.domain, payload.url.port, record.status_code,
                                                         record.content_type,
                                                         record.text)
             except Exception as e:
-                return FilterResponse(None, Error("Cache write failed.", retriable=True, exception=e))
+                return FilterResponse(error=Error("Cache write failed.", retriable=True, exception=e))
 
         available, can_fetch, delay, error = self._validate(record, payload.url.address)
 
         if error is not None:
-            return FilterResponse(None, error)
+            return FilterResponse(error=error)
 
-        return FilterResponse(True, None, {
+        return FilterResponse(decision=Decision.ALLOW, metadata={
             "robots": {"available": available, "can_fetch": can_fetch, "delay": delay, "cache_hit": cached},
         })
 
@@ -233,9 +234,9 @@ class CountryFilter(Filter):
             country = None
 
         if country not in self.allowed:
-            return FilterResponse(False, None)
+            return FilterResponse(decision=Decision.REJECT)
 
-        return FilterResponse(True, None)
+        return FilterResponse(decision=Decision.ALLOW)
 
 
 class URLExtensionFilter(Filter):
@@ -246,13 +247,13 @@ class URLExtensionFilter(Filter):
         extension = payload.get_metadata("extension")
 
         if extension not in self.allowed:
-            return FilterResponse(False, None)
+            return FilterResponse(decision=Decision.REJECT)
 
-        return FilterResponse(True, None)
+        return FilterResponse(decision=Decision.ALLOW)
 
 
 class RobotsExclusionFilter(Filter):
     async def execute(self, payload: Payload) -> FilterResponse:
         robots = dict(payload.get_metadata("robots"))
 
-        return FilterResponse(robots.get("can_fetch", False), None)
+        return FilterResponse(decision=Decision.ALLOW if robots.get("can_fetch", False) else Decision.REJECT)

@@ -98,7 +98,7 @@ class TestMultiFactorPrioritizer:
         response = await prioritizer.execute(payload)
 
         assert response.error is None
-        assert response.data == 4
+        assert response.priority == 4
         assert services.cache.calls == {
             "on_start": 1,
             "get_domain_metrics": 1,
@@ -120,7 +120,7 @@ class TestMultiFactorPrioritizer:
         response = await prioritizer.execute(payload)
 
         assert response.error is None
-        assert response.data == 3
+        assert response.priority == 3
         assert cache.calls == {
             "on_start": 1,
             "get_domain_metrics": 1,
@@ -142,7 +142,7 @@ class TestMultiFactorPrioritizer:
         response = await prioritizer.execute(payload)
 
         assert response.error is None
-        assert response.data == 5
+        assert response.priority == 5
         assert cache.calls == {
             "on_start": 1,
             "get_domain_metrics": 1,
@@ -166,7 +166,7 @@ class TestMultiFactorPrioritizer:
         response = await prioritizer.execute(payload)
 
         assert response.error is None
-        assert response.data == 0
+        assert response.priority == 0
         assert cache.calls == {
             "on_start": 1,
             "get_domain_metrics": 1,
@@ -184,7 +184,7 @@ class TestMultiFactorPrioritizer:
 
         response = await prioritizer.execute(payload)
 
-        assert response.data is None
+        assert response.priority is None
         assert response.error is not None
         assert response.error.message == "Cache lookup failed."
         assert response.error.retriable is True

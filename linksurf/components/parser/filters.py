@@ -6,7 +6,7 @@ from linksurf.common.models import Language
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
-from linksurf.components.base import Filter, FilterResponse
+from linksurf.components.base import Decision, Filter, FilterResponse
 from linksurf.services import Database, Services
 
 TEXT_SAMPLE_MAX_CHARS = 2000
@@ -24,14 +24,14 @@ class LanguageDetectionFilter(Filter):
         extracted = payload.content.extracted if payload.content else None
 
         if not extracted:
-            return FilterResponse(True, None, {"language": None})
+            return FilterResponse(decision=Decision.ALLOW, metadata={"language": None})
 
         code = self._from_html_attribute(extracted)
 
         if code is None:
             code = await asyncio.to_thread(self._from_text, extracted)
 
-        return FilterResponse(True, None, {"language": code})
+        return FilterResponse(decision=Decision.ALLOW, metadata={"language": code})
 
     def _from_html_attribute(self, extracted: dict) -> str | None:
         metadata = extracted.get("metadata") or {}
@@ -85,6 +85,6 @@ class LanguageFilter(Filter):
                 await self.database.record_language(payload.url.domain, language.value,
                                                     allowed=language in self.allowed)
             except Exception as e:
-                return FilterResponse(False, Error("Failed to record language metric.", retriable=True, exception=e))
+                return FilterResponse(error=Error("Failed to record language metric.", retriable=True, exception=e))
 
-        return FilterResponse(language in self.allowed, None)
+        return FilterResponse(decision=Decision.ALLOW if language in self.allowed else Decision.REJECT)
