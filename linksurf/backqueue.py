@@ -3,6 +3,7 @@ import time
 from asyncio import Lock, Queue, sleep
 from contextvars import Context
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import cast
 
 from linksurf.common.models import BucketModel, BucketState, HTTPResponse
@@ -25,6 +26,7 @@ MAX_ACTIVE_DOMAINS = 100  # 5x the Downloader's concurrency to prevent idle work
 MAX_URLS_PER_DOMAIN = 5
 
 LOCK_TRIGGERING_STATUS_CODES = {403, 429, 500, 502, 503}
+RETRY_AFTER_STATUS_CODES = {429, 503}
 LOCK_TRIGGERING_EXCEPTIONS = (ConnectTimeoutError, ReadTimeoutError, ReadError, ConnectError)
 
 
@@ -227,12 +229,15 @@ class BackQueue:
         Adjusts a domain's delay based on the response's status code and elapsed time.
 
         A blocking status code or a connection exception causes a temporary domain lock and eventually a permanent block.
+
+        Rate-limited and unavailable responses can set the lock deadline with Retry-After.
         """
 
         domain = payload.url.domain
 
         try:
             delay_seconds = DEFAULT_DOMAIN_DELAY
+            release_time = None
 
             should_lock = (
                     (response is not None and response.status_code in LOCK_TRIGGERING_STATUS_CODES)
@@ -240,7 +245,16 @@ class BackQueue:
             )
 
             if should_lock:
-                until = datetime.now(timezone.utc) + timedelta(seconds=LOCK_DURATION_SECONDS)
+                now = datetime.now(timezone.utc)
+                retry_after = None
+
+                if response is not None and response.status_code in RETRY_AFTER_STATUS_CODES:
+                    retry_after = self._retry_after_deadline(response.headers.get("retry-after"), now)
+
+                until = retry_after or now + timedelta(seconds=LOCK_DURATION_SECONDS)
+                release_time = until.timestamp()
+                delay_seconds = (until - now).total_seconds()
+
                 reason = f"Received status {response.status_code}" if response is not None else f"Caught exception {type(exception).__name__}"
 
                 try:
@@ -258,7 +272,9 @@ class BackQueue:
                 except Exception as e:
                     Logger().error("back_queue.error", message="Failed to reset domain lock.", exception=str(e))
 
-            self.release_times[domain] = time.time() + delay_seconds
+            self.release_times[domain] = (
+                release_time if release_time is not None else time.time() + delay_seconds
+            )
 
             Logger().debug("back_queue.debug", message=f"Adjusted {domain} delay to {delay_seconds}s")
 
@@ -289,6 +305,30 @@ class BackQueue:
         """
 
         self._draining = True
+
+    @staticmethod
+    def _retry_after_deadline(value: str | None, now: datetime) -> datetime | None:
+        if value is None:
+            return None
+
+        value = value.strip(" \t")
+
+        try:
+            if value.isascii() and value.isdecimal():
+                deadline = now + timedelta(seconds=int(value))
+            else:
+                deadline = parsedate_to_datetime(value)
+
+                if deadline.tzinfo is None:
+                    # The obsolete asctime HTTP-date format has an implicit UTC timezone.
+                    deadline = deadline.replace(tzinfo=timezone.utc)
+
+            if deadline >= now:
+                return max(deadline, now + timedelta(seconds=DEFAULT_DOMAIN_DELAY))
+        except (ValueError, OverflowError):
+            return None
+
+        return None
 
     async def _cleanup_domain(self, domain: str) -> None:
         """
