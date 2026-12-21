@@ -16,15 +16,16 @@ from linksurf.services.fetcher import ResponseTooLargeError
 from tests.fakes.broker import FakeBroker
 
 
-async def test_content_type_filter_reads_response_header():
-    response = HTTPResponseSummary(200, {"Content-Type": "text/html; charset=utf-8"}, "utf-8", 1, 4, [])
-    payload = Payload(URL("https://example.com/"), response=response, metadata={"content_type": "text/plain"})
+class TestContentTypeFilter:
+    async def test_content_type_filter_reads_response_header(self):
+        response = HTTPResponseSummary(200, {"Content-Type": "text/html; charset=utf-8"}, "utf-8", 1, 4, [])
+        payload = Payload(URL("https://example.com/"), response=response, metadata={"content_type": "text/plain"})
 
-    result = await ContentTypeFilter(allowed=[MimeType.HTML]).execute(payload)
+        result = await ContentTypeFilter(allowed=[MimeType.HTML]).execute(payload)
 
-    assert result.error is None
-    assert result.decision is Decision.ALLOW
-    assert result.metadata == {"content_type": "text/html"}
+        assert result.error is None
+        assert result.decision is Decision.ALLOW
+        assert result.metadata == {"content_type": "text/html"}
 
 
 class TestDownloader:

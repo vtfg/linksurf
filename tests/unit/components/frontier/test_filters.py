@@ -68,29 +68,31 @@ class TestCountryFilter:
         assert response.metadata == {"country": "BR"}
 
 
-async def test_dns_filter_reports_resolved_ip(settings, services):
-    services.cache.mock("get_domain_status", (True, "192.0.2.1"))
-    executor = DNSFilter()
-    await executor.on_start(settings, services)
+class TestDNSFilter:
+    async def test_dns_filter_reports_resolved_ip(self, settings, services):
+        services.cache.mock("get_domain_status", (True, "192.0.2.1"))
+        executor = DNSFilter()
+        await executor.on_start(settings, services)
 
-    response = await executor.execute(Payload(URL("https://example.com/")))
+        response = await executor.execute(Payload(URL("https://example.com/")))
 
-    assert response.decision is Decision.ALLOW
-    assert response.metadata == {"dns": {"available": True, "ip": "192.0.2.1"}}
+        assert response.decision is Decision.ALLOW
+        assert response.metadata == {"dns": {"available": True, "ip": "192.0.2.1"}}
 
 
-@pytest.mark.parametrize("path, decision", [
-    ("/index.HTML", Decision.ALLOW), ("/index.htm", Decision.ALLOW),
-    ("/index.php", Decision.REJECT), ("/", Decision.REJECT),
-])
-async def test_extension_filter_reads_url_path(path, decision):
-    executor = URLExtensionFilter(allowed=["html", "htm"])
-    payload = Payload(URL(f"https://example.com{path}"), metadata={"extension": "php"})
+class TestURLExtensionFilter:
+    @pytest.mark.parametrize("path, decision", [
+        ("/index.HTML", Decision.ALLOW), ("/index.htm", Decision.ALLOW),
+        ("/index.php", Decision.REJECT), ("/", Decision.REJECT),
+    ])
+    async def test_extension_filter_reads_url_path(self, path, decision):
+        executor = URLExtensionFilter(allowed=["html", "htm"])
+        payload = Payload(URL(f"https://example.com{path}"), metadata={"extension": "php"})
 
-    response = await executor.execute(payload)
+        response = await executor.execute(payload)
 
-    assert response.error is None
-    assert response.decision is decision
+        assert response.error is None
+        assert response.decision is decision
 
 
 class TestRobotsExclusionFilter:
