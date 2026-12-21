@@ -15,6 +15,7 @@ from httpx import (
     TimeoutException as httpxTimeoutException,
     TooManyRedirects as httpxTooManyRedirects,
 )
+from socksio import ProtocolError as SOCKSProtocolError
 
 from linksurf.common.constants import DEFAULT_USER_AGENT, MAX_REDIRECT_DEPTH
 from linksurf.common.models import HTTPRequest, HTTPResponse, Redirect
@@ -66,6 +67,10 @@ class MaxRedirectsError(Exception):
 
 
 class ProxyError(Exception):
+    pass
+
+
+class ProxyProtocolError(ProxyError):
     pass
 
 
@@ -252,6 +257,9 @@ class HTTPXFetcher(Fetcher):
                 case httpxTooManyRedirects():
                     error = "Too many redirects."
                     exception = MaxRedirectsError(str(e))
+                case SOCKSProtocolError():
+                    error = "SOCKS proxy protocol error."
+                    exception = ProxyProtocolError(str(e))
                 case httpxProxyError():
                     error = "Proxy error."
                     exception = ProxyError(str(e))

@@ -4,6 +4,7 @@ import ssl
 
 import httpx
 import pytest
+from socksio import ProtocolError as SOCKSProtocolError
 
 import linksurf.observability as obs
 from linksurf.common.models import HTTPRequest, HTTPRequestMetadata
@@ -13,6 +14,7 @@ from linksurf.services.fetcher import (
     HTTPXFetcher,
     MaxRedirectsError,
     ProxyError,
+    ProxyProtocolError,
     ReadError,
     ReadTimeoutError,
     ResponseTooLargeError,
@@ -148,6 +150,7 @@ async def test_http_failures_are_measured_and_keep_exception_translation(metrics
     (socket.gaierror('unknown host'), DNSError, 'dns', None),
     (ssl.SSLError('certificate failed'), TLSError, 'tls', None),
     (httpx.ProxyError('proxy failed'), ProxyError, 'proxy', None),
+    (SOCKSProtocolError('Malformed reply'), ProxyProtocolError, 'proxy', None),
     (httpx.PoolTimeout('pool timed out'), TimeoutError, 'timeout', None),
     (httpx.WriteTimeout('write timed out'), TimeoutError, 'timeout', None),
     (httpx.ReadError('read failed'), ReadError, 'read', None),
@@ -211,5 +214,34 @@ async def test_fetch_bounds_streams_without_content_length(limit):
             response = await fetcher.http(request)
 
             assert response.body == b"body"
+    finally:
+        await fetcher.on_stop()
+
+
+@pytest.mark.parametrize("recovers", [True, False])
+async def test_ipinfo_retries_a_malformed_proxy_reply_once(recovers):
+    attempts = []
+
+    def respond(request):
+        attempts.append(request.url)
+
+        if len(attempts) == 1 or not recovers:
+            raise SOCKSProtocolError("Malformed reply")
+
+        return httpx.Response(200, stream=httpx.ByteStream(b"BR"))
+
+    fetcher = HTTPXFetcher()
+    fetcher._client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    client = IPInfoClient(fetcher, "test-token")
+
+    try:
+        if recovers:
+            assert await client.lookup("192.0.2.1", "correlation", "Frontier") == "BR"
+        else:
+            with pytest.raises(ProxyProtocolError):
+                await client.lookup("192.0.2.1", "correlation", "Frontier")
+
+        assert len(attempts) == 2
+        assert attempts[0] == attempts[1]
     finally:
         await fetcher.on_stop()

@@ -1,5 +1,5 @@
 from linksurf.common.models import HTTPRequest, HTTPRequestMetadata
-from linksurf.services.fetcher import Fetcher
+from linksurf.services.fetcher import Fetcher, ProxyProtocolError
 
 
 class IPInfoError(Exception):
@@ -31,7 +31,11 @@ class IPInfoClient:
             metadata=HTTPRequestMetadata(correlation_id=correlation_id, component=component, observe=False),
         )
 
-        response = await self._fetcher.http(request)
+        try:
+            response = await self._fetcher.http(request)
+        except ProxyProtocolError:
+            # Retry a failed SOCKS handshake once through the same proxy.
+            response = await self._fetcher.http(request)
 
         if not response.ok:
             raise IPInfoError(f"IPinfo returned status {response.status_code}.")
