@@ -15,6 +15,7 @@ from linksurf.services.fetcher import (
     ProxyError,
     ReadError,
     ReadTimeoutError,
+    ResponseTooLargeError,
     TLSError,
 )
 from linksurf.utils.geoip import IPInfoClient, IPInfoError
@@ -189,5 +190,26 @@ async def test_http_classifies_translated_errors_and_preserves_the_cause(
             'component': 'Downloader',
         }) == 1
         assert listener.calls == {'request': 1}
+    finally:
+        await fetcher.on_stop()
+
+
+@pytest.mark.parametrize("limit", [3, 4])
+async def test_fetch_bounds_streams_without_content_length(limit):
+    fetcher = HTTPXFetcher()
+    fetcher._client = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, stream=httpx.ByteStream(b"body")),
+    ))
+    request = HTTPRequest("https://example.com/map", max_bytes=limit,
+                          metadata=HTTPRequestMetadata("correlation", "Downloader"))
+
+    try:
+        if limit < 4:
+            with pytest.raises(ResponseTooLargeError):
+                await fetcher.http(request)
+        else:
+            response = await fetcher.http(request)
+
+            assert response.body == b"body"
     finally:
         await fetcher.on_stop()

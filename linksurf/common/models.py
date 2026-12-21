@@ -98,6 +98,7 @@ class HTTPRequest:
     timeout: float = 30.0
     follow_redirects: bool = False
     metadata: HTTPRequestMetadata = field(default_factory=HTTPRequestMetadata)
+    max_bytes: int | None = None
 
     def to_summary(self) -> HTTPRequestSummary:
         return HTTPRequestSummary(

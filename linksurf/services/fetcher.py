@@ -57,6 +57,10 @@ class ReadTimeoutError(Exception):
     pass
 
 
+class ResponseTooLargeError(Exception):
+    pass
+
+
 class MaxRedirectsError(Exception):
     pass
 
@@ -189,19 +193,32 @@ class HTTPXFetcher(Fetcher):
                 timer = metrics.http_duration.labels(component).time()
 
             with timer:
-                response = await self._client.request(
+                async with self._client.stream(
                     method=request.method,
                     url=request.url,
                     headers=headers,
                     timeout=request.timeout,
                     follow_redirects=request.follow_redirects,
-                )
+                ) as response:
+                    if request.max_bytes is None:
+                        body = await response.aread()
+                    else:
+                        buffer = bytearray()
+
+                        async for chunk in response.aiter_bytes(chunk_size=65536):
+                            if len(buffer) + len(chunk) > request.max_bytes:
+                                raise ResponseTooLargeError("Response exceeds the configured byte limit.")
+
+                            buffer.extend(chunk)
+
+                        body = bytes(buffer)
+
                 status_class = f"{response.status_code // 100}xx"
                 status_code = str(response.status_code)
                 error_category = "none"
 
                 if request.metadata.observe:
-                    metrics.download_bytes.labels(component).inc(len(response.content))
+                    metrics.download_bytes.labels(component).inc(len(body))
         except asyncio.CancelledError:
             error_category = "cancelled"
 
@@ -296,7 +313,7 @@ class HTTPXFetcher(Fetcher):
             url=str(response.url),
             status_code=response.status_code,
             headers=response.headers,
-            body=response.content,
+            body=body,
             encoding=response.encoding,
             elapsed_ms=elapsed_ms,
             redirects=[

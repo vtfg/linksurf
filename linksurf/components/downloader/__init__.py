@@ -23,6 +23,7 @@ from linksurf.events import CrawlStartEvent
 from linksurf.events.bus import EventBus
 from linksurf.observability import current_observation, Outcome, metrics
 from linksurf.services import Services, Fetcher, BlobStorage, Cache, Database
+from linksurf.services.fetcher import ResponseTooLargeError
 
 
 class Downloader(LooperComponent):
@@ -92,6 +93,10 @@ class Downloader(LooperComponent):
 
             try:
                 response = await self.fetcher.http(request)
+            except ResponseTooLargeError as e:
+                exception = e
+
+                return Error("Response too large.", retriable=False, exception=e)
             except Exception as e:
                 exception = e
 
