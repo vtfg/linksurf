@@ -4,8 +4,7 @@ from bs4 import BeautifulSoup
 
 from linksurf.common.models import MimeType, Link, URL, LinkType
 from linksurf.common.payload import Payload
-from linksurf.components.parser import ExtractorRules
-from linksurf.components.parser.extractors import HTMLExtractor
+from linksurf.components.parser.extractors import ExtractorRules, HTMLExtractor
 
 
 class MetadataExtractor(HTMLExtractor):

@@ -14,6 +14,8 @@ class MultiFactorPrioritizer(Prioritizer):
     - URL has fewer query parameters
     - Domain has lower average request response time
     - Domain has fewer total URLs crawled
+
+    Sitemaps receive one extra point, up to the queue maximum.
     """
 
     cache: Cache
@@ -37,6 +39,10 @@ class MultiFactorPrioritizer(Prioritizer):
         ]
 
         priority = round(sum(scores) / len(scores))
+
+        if payload.is_sitemap:
+            priority += 1
+
         priority = max(MIN_QUEUE_PRIORITY, min(MAX_QUEUE_PRIORITY, priority))
 
         return PrioritizerResponse(priority=priority)

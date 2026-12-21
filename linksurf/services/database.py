@@ -20,6 +20,7 @@ from linksurf.common.models import (
     ComponentExecution,
     Crawl,
     CrawlStatus,
+    ResourceType,
     WorkerModel,
 )
 from linksurf.common.payload import Payload
@@ -303,8 +304,13 @@ class MongoDatabase(Database):
         if document.get("pending") or any(item["id"] == crawl.id for item in document.get("crawls", [])):
             return
 
+        history = document.get("crawls", [])
+
+        if history:
+            crawl.resource = ResourceType(history[-1].get("resource", crawl.resource))
+
         payload = Payload(URL(document["address"]), crawl_id=crawl.id, priority=document.get("priority", 0),
-                          crawl_started_at=crawl.started_at)
+                          crawl_started_at=crawl.started_at, resource=crawl.resource)
 
         await self._database["urls"].update_one(
             {"hash": hash, "crawls.id": {"$ne": crawl.id}, "pending": None},

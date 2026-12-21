@@ -50,3 +50,30 @@ async def test_pending_snapshot_keeps_timezone_and_empty_state(document, expecte
 
     assert result.count == expected_count
     assert result.oldest_started_at == (datetime(2026, 12, 12, 12, tzinfo=timezone.utc) if document else None)
+
+
+class TestMongoDatabase:
+    async def test_recrawl_preserves_sitemap_resource_without_reusing_blob(self):
+        database = MongoDatabase("mongodb://unused")
+        collection = AsyncMock()
+        database._database = MagicMock()
+        database._database.__getitem__.return_value = collection
+        collection.find_one.return_value = {
+            "address": "https://storage.example.com/index",
+            "crawls": [{
+                "id": "old",
+                "resource": "sitemap",
+                "content": {"key": "old-blob", "type": "text/xml"},
+                "metadata": {"language": "stale"},
+            }],
+        }
+
+        await database.start_crawl("hash", Crawl(id="next"))
+
+        update = collection.update_one.await_args.args[1]
+        pending = update["$set"]["pending"]
+
+        assert pending["resource"] == "sitemap"
+        assert pending["content"] is None
+        assert pending["metadata"] == {}
+        assert update["$push"]["crawls"]["$each"][0]["resource"] == "sitemap"

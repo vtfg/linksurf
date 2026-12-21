@@ -52,6 +52,9 @@ class URLExtensionRule(Rule):
     async def execute(self, payload: Payload) -> RuleResponse:
         extension = payload.url.extension
 
+        if extension == "gz" and payload.is_sitemap:
+            return RuleResponse(decision=Decision.ALLOW)
+
         if extension is not None and extension in self.blocked:
             return RuleResponse(decision=Decision.REJECT)
 

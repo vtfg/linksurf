@@ -548,6 +548,9 @@ class Component:
             fields["response"] = asdict(payload.response)
         if payload.content is not None:
             fields["content"] = asdict(payload.content)
+
+            if payload.content.extracted is not None:
+                fields["resource"] = payload.resource
         if payload.redirects:
             fields["redirects"] = [asdict(redirect) for redirect in payload.redirects]
 

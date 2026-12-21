@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from linksurf.common.constants import REDIRECT_LOOP_STATUS_CODE
@@ -92,6 +94,12 @@ async def test_extension_filter_reads_url_path(path, decision):
 
 
 class TestRobotsExclusionFilter:
+    @pytest.fixture(autouse=True)
+    def setup_lock(self, services):
+        locks = {}
+
+        services.lock.mock("acquire", lambda name, **kwargs: locks.setdefault(name, asyncio.Lock()))
+
     async def test_assigns_properties_on_start(self, settings, services):
         executor = RobotsExclusionFilter()
 
@@ -146,15 +154,11 @@ class TestRobotsExclusionFilter:
         }
 
     async def test_uses_freshly_fetched_record(self, settings, services):
-        record: RobotsRecord | None = None
+        records = {}
         payload = Payload(url=URL("https://example.com"))
         executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
-
-        def save_domain_robots_txt(_, __, status_code: int, content_type: str | None, text: str):
-            nonlocal record
-            record = RobotsRecord(status_code=status_code, content_type=content_type, text=text)
 
         def http_request(request: HTTPRequest) -> HTTPResponse:
             return HTTPResponse(
@@ -169,7 +173,7 @@ class TestRobotsExclusionFilter:
             )
 
         cache.mock("get_domain_robots_txt", None)
-        cache.mock("save_domain_robots_txt", save_domain_robots_txt)
+        cache.mock("save_domain_robots_txt", records.__setitem__)
         fetcher.mock("http", http_request)
 
         await executor.on_start(settings, services)
@@ -178,7 +182,7 @@ class TestRobotsExclusionFilter:
 
         assert response.decision is Decision.ALLOW
         assert response.error is None
-        assert record is not None
+        record = records[payload.url.origin]
         assert record.status_code == 200
         assert record.content_type == "text/plain"
         assert record.text == "User-agent: *\nDisallow:"
@@ -187,7 +191,7 @@ class TestRobotsExclusionFilter:
         }
         assert cache.calls == {
             "on_start": 1,
-            "get_domain_robots_txt": 1,
+            "get_domain_robots_txt": 2,
             "save_domain_robots_txt": 1,
         }
         assert fetcher.calls == {
@@ -196,15 +200,11 @@ class TestRobotsExclusionFilter:
         }
 
     async def test_ignores_text_if_fetched_record_status_code_is_not_200(self, settings, services):
-        record: RobotsRecord | None = None
+        records = {}
         payload = Payload(url=URL("https://example.com"))
         executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
-
-        def save_domain_robots_txt(_, __, status_code: int, content_type: str | None, text: str):
-            nonlocal record
-            record = RobotsRecord(status_code=status_code, content_type=content_type, text=text)
 
         def http_request(request: HTTPRequest) -> HTTPResponse:
             return HTTPResponse(
@@ -219,7 +219,7 @@ class TestRobotsExclusionFilter:
             )
 
         cache.mock("get_domain_robots_txt", None)
-        cache.mock("save_domain_robots_txt", save_domain_robots_txt)
+        cache.mock("save_domain_robots_txt", records.__setitem__)
         fetcher.mock("http", http_request)
 
         await executor.on_start(settings, services)
@@ -228,16 +228,17 @@ class TestRobotsExclusionFilter:
 
         assert response.decision is Decision.ALLOW
         assert response.error is None
-        assert record is not None
+        record = records[payload.url.origin]
         assert record.status_code == 404
         assert record.content_type == "text/html"
         assert record.text == ""
+        assert response.metadata["sitemaps"] == ["https://example.com/sitemap.xml"]
         assert response.metadata["robots"] == {
             "available": False, "can_fetch": True, "delay": None, "cache_hit": False,
         }
         assert cache.calls == {
             "on_start": 1,
-            "get_domain_robots_txt": 1,
+            "get_domain_robots_txt": 2,
             "save_domain_robots_txt": 1,
         }
         assert fetcher.calls == {
@@ -266,7 +267,7 @@ class TestRobotsExclusionFilter:
         assert response.error.exception is exception
         assert cache.calls == {
             "on_start": 1,
-            "get_domain_robots_txt": 1,
+            "get_domain_robots_txt": 2,
         }
         assert fetcher.calls == {
             "on_start": 1,
@@ -307,7 +308,7 @@ class TestRobotsExclusionFilter:
         assert response.error.exception is exception
         assert cache.calls == {
             "on_start": 1,
-            "get_domain_robots_txt": 1,
+            "get_domain_robots_txt": 2,
             "save_domain_robots_txt": 1,
         }
         assert fetcher.calls == {
@@ -362,17 +363,13 @@ class TestRobotsExclusionFilter:
     async def test_permissive_when_fetch_reaches_more_than_five_redirects(self, settings, services):
         exception = MaxRedirectsError()
         payload = Payload(url=URL("https://example.com"))
-        record: RobotsRecord | None = None
+        records = {}
         executor = RobotsExclusionFilter()
         cache = services.cache
         fetcher = services.fetcher
 
-        def save_domain_robots_txt(_, __, status_code: int, content_type: str | None, text: str):
-            nonlocal record
-            record = RobotsRecord(status_code=status_code, content_type=content_type, text=text)
-
         cache.mock("get_domain_robots_txt", None)
-        cache.mock("save_domain_robots_txt", save_domain_robots_txt)
+        cache.mock("save_domain_robots_txt", records.__setitem__)
         fetcher.mock("http", exception)
 
         await executor.on_start(settings, services)
@@ -381,16 +378,17 @@ class TestRobotsExclusionFilter:
 
         assert response.decision is Decision.ALLOW
         assert response.error is None
-        assert record is not None
+        record = records[payload.url.origin]
         assert record.status_code == REDIRECT_LOOP_STATUS_CODE
         assert record.content_type is None
         assert record.text == ""
+        assert response.metadata["sitemaps"] == ["https://example.com/sitemap.xml"]
         assert response.metadata["robots"] == {
             "available": False, "can_fetch": True, "delay": None, "cache_hit": False,
         }
         assert cache.calls == {
             "on_start": 1,
-            "get_domain_robots_txt": 1,
+            "get_domain_robots_txt": 2,
             "save_domain_robots_txt": 1,
         }
         assert fetcher.calls == {
@@ -484,3 +482,48 @@ class TestRobotsExclusionFilter:
             "on_start": 1,
             "get_domain_robots_txt": 1,
         }
+
+    async def test_concurrent_cache_misses_share_one_fetch_per_origin(self, settings, services):
+        records = {}
+        first = RobotsExclusionFilter()
+        second = RobotsExclusionFilter()
+
+        await first.on_start(settings, services)
+        await second.on_start(settings, services)
+
+        async def fetch(request):
+            await asyncio.sleep(0)
+
+            body = b"User-agent: *\nDisallow: /private\nSitemap: https://example.com/posts.xml"
+
+            return HTTPResponse(request.url, 200, {"Content-Type": "text/plain"}, body, "utf-8", 1, [], request)
+
+        services.cache.mock("get_domain_robots_txt", records.get)
+        services.cache.mock("save_domain_robots_txt", records.__setitem__)
+        services.fetcher.mock("http", fetch)
+
+        responses = await asyncio.gather(
+            first.execute(Payload(URL("https://example.com/private"))),
+            second.execute(Payload(URL("https://example.com/public"))),
+            second.execute(Payload(URL("http://example.com:443/public"))),
+        )
+
+        assert [result.decision for result in responses] == [Decision.REJECT, Decision.ALLOW, Decision.ALLOW]
+        assert [result.metadata["robots"]["cache_hit"] for result in responses] == [False, True, False]
+        assert responses[0].metadata["sitemaps"] == ["https://example.com/posts.xml"]
+        assert "sitemaps" not in responses[1].metadata
+        assert services.fetcher.calls["http"] == 2
+        assert services.cache.calls["save_domain_robots_txt"] == 2
+
+    async def test_lock_failure_does_not_fall_back_to_unlocked_fetch(self, settings, services):
+        executor = RobotsExclusionFilter()
+
+        await executor.on_start(settings, services)
+
+        services.cache.mock("get_domain_robots_txt", None)
+        services.lock.mock("acquire", TimeoutError())
+
+        result = await executor.execute(Payload(URL("https://example.com/")))
+
+        assert result.error.retriable is True
+        assert "http" not in services.fetcher.calls

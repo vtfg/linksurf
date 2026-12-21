@@ -1,6 +1,6 @@
 import pytest
 
-from linksurf.common.models import URL, Content, MimeType, HTTPResponseSummary
+from linksurf.common.models import Content, HTTPResponseSummary, MimeType, ResourceType, URL
 from linksurf.common.payload import Payload
 from linksurf.components.parser import Parser
 from tests.fakes.broker import FakeBroker
@@ -34,3 +34,90 @@ class TestParser:
         assert metrics.registry.get_sample_value('linksurf_content_links_sum') == 2
         assert len(broker.messages['url.process']) == 1
         assert payload.published is (language == 'pt')
+
+    @pytest.mark.parametrize("body", [
+        b"<html/>",
+        b"<urlset><url><loc>https://example.com/page</loc></url><url>",
+        b'<!DOCTYPE urlset [<!ENTITY test "expansion">]><urlset/>',
+        b'<urlset xmlns="urn:unrelated"/>',
+        b"\x1f\x8btruncated",
+    ])
+    async def test_invalid_sitemaps_do_not_publish_partial_results(self, settings, services, body):
+        broker = FakeBroker()
+        parser = Parser(broker)
+        content = Content("key", MimeType.XML)
+        payload = Payload(URL("https://example.com/sitemap.xml"), content=content, resource=ResourceType.SITEMAP)
+
+        services.blob_storage.mock("download", body)
+
+        await parser.on_start(settings, services)
+
+        error = await parser.parse(payload)
+
+        assert error.message == "Invalid sitemap."
+        assert error.retriable is False
+        assert not broker.messages
+
+    @pytest.mark.parametrize("root, entry, resource", [
+        ("sitemapindex", "sitemap", ResourceType.SITEMAP),
+        ("urlset", "url", ResourceType.PAGE),
+    ])
+    @pytest.mark.parametrize("source", [ResourceType.PAGE, ResourceType.SITEMAP])
+    async def test_sitemap_publishes_cross_domain_targets(self, settings, services, root, entry, resource, source):
+        broker = FakeBroker()
+        parser = Parser(broker)
+        payload = Payload(URL("https://example.com/map"), resource=source,
+                          content=Content("key", MimeType.XML))
+        body = f"""
+            <{root}>
+                <{entry}><loc>https://example.com/map</loc></{entry}>
+                <{entry}><loc>https://other.com/target</loc></{entry}>
+                <{entry}><loc>https://other.com/target#fragment</loc></{entry}>
+            </{root}>
+        """
+
+        services.cache.mock("are_urls_seen", lambda urls: [False] * len(urls))
+        services.blob_storage.mock("download", body.encode())
+
+        await parser.on_start(settings, services)
+
+        assert await parser.parse(payload) is None
+
+        assert payload.resource is ResourceType.SITEMAP
+        assert payload.published
+        assert "language" not in payload.metadata
+
+        [(target, _)] = broker.messages["url.process"]
+
+        assert target.url.address == "https://other.com/target"
+        assert target.resource is resource
+        assert target.metadata == {}
+        assert target.content is None
+
+    async def test_plain_text_page_is_not_a_sitemap(self, settings, services):
+        broker = FakeBroker()
+        parser = Parser(broker)
+        payload = Payload(URL("https://example.com/readme"), content=Content("key", MimeType.TEXT))
+        services.blob_storage.mock("download", b"Ordinary text")
+
+        await parser.on_start(settings, services)
+
+        assert await parser.parse(payload) is None
+        assert payload.resource is ResourceType.PAGE
+        assert not broker.messages
+
+    async def test_deduplicates_sitemap_urls_across_batches(self, settings, services):
+        broker = FakeBroker()
+        parser = Parser(broker)
+        payload = Payload(URL("https://example.com/map"), content=Content("key", MimeType.XML))
+        entries = "".join(f"<url><loc>https://example.com/{i}</loc></url>" for i in range(501))
+        duplicate = "<url><loc>https://example.com/0#fragment</loc></url>"
+        services.blob_storage.mock("download", f"<urlset>{entries}{duplicate}</urlset>".encode())
+        services.cache.mock("are_urls_seen", lambda urls: [False] * len(urls))
+
+        await parser.on_start(settings, services)
+
+        assert await parser.parse(payload) is None
+        assert services.cache.calls["are_urls_seen"] == 2
+        assert [target.url.path for target, _ in broker.messages["url.process"]] == [f"/{i}" for i in range(501)]
+        assert payload.content.extracted == {"sitemap": {"is_index": False, "entries": 502}}

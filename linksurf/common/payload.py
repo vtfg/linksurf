@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from linksurf.common.models import URL, Content, HTTPResponseSummary, HTTPRequestSummary, Redirect
+from linksurf.common.models import URL, Content, HTTPResponseSummary, HTTPRequestSummary, Redirect, ResourceType
 
 
 class Payload:
@@ -25,6 +25,7 @@ class Payload:
             crawl_id: str | None = None,
             discovered_at: datetime | None = None,
             crawl_started_at: datetime | None = None,
+            resource: ResourceType = ResourceType.PAGE,
     ):
         if metadata is None:
             metadata = {}
@@ -34,6 +35,7 @@ class Payload:
         self.retrying = retrying
         self.retries = retries
         self.deduplicated = deduplicated
+        self.resource = resource
         self.content = content
         self.redirects: list[Redirect] = redirects or []
         self.request = request
@@ -56,6 +58,10 @@ class Payload:
         self.published = False
 
     @property
+    def is_sitemap(self) -> bool:
+        return self.resource == ResourceType.SITEMAP
+
+    @property
     def metadata(self) -> dict[str, Any]:
         return self._metadata
 
@@ -72,6 +78,7 @@ class Payload:
             "retrying": self.retrying,
             "retries": self.retries,
             "deduplicated": self.deduplicated,
+            "resource": self.resource,
             "content": asdict(self.content) if self.content else None,
             "redirects": [asdict(r) for r in self.redirects],
             "request": asdict(self.request) if self.request else None,
@@ -97,6 +104,7 @@ class Payload:
             retrying=data.get("retrying", False),
             retries=data.get("retries", 0),
             deduplicated=data.get("deduplicated", False),
+            resource=ResourceType(data.get("resource", ResourceType.PAGE)),
             content=Content(**content) if content else None,
             redirects=[Redirect(**r) for r in data.get("redirects", [])],
             request=HTTPRequestSummary(**request) if request else None,
