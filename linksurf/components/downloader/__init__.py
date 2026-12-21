@@ -16,9 +16,7 @@ from linksurf.common.payload import Content, Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
 from linksurf.components.base import LooperComponent
-from linksurf.components.downloader.filters import (
-    ContentLengthFilter, ContentTypeFilter, content_type_from_header,
-)
+from linksurf.components.downloader.filters import ContentTypeFilter, content_type_from_header
 from linksurf.events import CrawlStartEvent
 from linksurf.events.bus import EventBus
 from linksurf.observability import current_observation, Outcome, metrics
@@ -42,8 +40,7 @@ class Downloader(LooperComponent):
         self.back_queue = back_queue
 
         self.filters = [
-            ContentTypeFilter(allowed=[MimeType.HTML]),
-            ContentLengthFilter(max_bytes=TEN_MEGABYTES_IN_BYTES),
+            ContentTypeFilter(allowed=[MimeType.HTML])
         ]
 
     async def on_start(self, settings: Settings, services: Services):
@@ -84,7 +81,7 @@ class Downloader(LooperComponent):
 
         async with lock:
             request = HTTPRequest(
-                url=payload.url.address, follow_redirects=False,
+                url=payload.url.address, follow_redirects=False, max_bytes=TEN_MEGABYTES_IN_BYTES,
                 metadata=HTTPRequestMetadata(correlation_id=payload.correlation_id, component="Downloader")
             )
 

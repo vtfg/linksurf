@@ -3,12 +3,14 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from linksurf.common.constants import TEN_MEGABYTES_IN_BYTES
 from linksurf.common.models import URL, HTTPRequest, HTTPRequestMetadata, HTTPResponse, HTTPResponseSummary, MimeType
 from linksurf.common.payload import Payload
 from linksurf.components.base import Decision, LooperComponent
 from linksurf.components.downloader import Downloader
-from linksurf.components.downloader.filters import ContentLengthFilter, ContentTypeFilter
+from linksurf.components.downloader.filters import ContentTypeFilter
 from linksurf.events.bus import EventBus
+from linksurf.services.fetcher import ResponseTooLargeError
 from tests.fakes.broker import FakeBroker
 
 
@@ -23,28 +25,28 @@ async def test_content_type_filter_reads_response_header():
     assert result.metadata == {"content_type": "text/html"}
 
 
-@pytest.mark.parametrize("headers, decision, metadata", [
-    ({"Content-Length": "4, 4"}, Decision.ALLOW, {"value": 4, "chunked": False}),
-    ({"Content-Length": "5"}, Decision.REJECT, {"value": 5, "chunked": False}),
-    ({"Transfer-Encoding": "chunked", "Content-Length": "invalid"}, Decision.ALLOW, {"value": None, "chunked": True}),
-    ({"Content-Length": "4, 5"}, None, None),
-])
-async def test_content_length_filter_reads_response_header(headers, decision, metadata):
-    response = HTTPResponseSummary(200, headers, "utf-8", 1, 4, [])
-    payload = Payload(URL("https://example.com/"), response=response)
-
-    result = await ContentLengthFilter(max_bytes=4).execute(payload)
-
-    assert result.decision is decision
-    if metadata is None:
-        assert result.error.message == "Invalid content length."
-        assert result.error.retriable is False
-    else:
-        assert result.error is None
-        assert result.metadata == {"content_length": metadata}
-
-
 class TestDownloader:
+    async def test_oversized_download_is_not_retried_or_stored(self, settings, services):
+        payload = Payload(URL("https://example.com/"), crawl_id="crawl")
+        component = Downloader(FakeBroker(), AsyncMock())
+
+        def fetch(request):
+            assert request.max_bytes == TEN_MEGABYTES_IN_BYTES
+
+            raise ResponseTooLargeError()
+
+        services.database.mock("activate_crawl", True)
+        services.fetcher.mock("http", fetch)
+
+        with patch.object(LooperComponent, "loop", new_callable=AsyncMock):
+            await component.on_start(settings, services)
+
+        error = await component.download(payload, asyncio.Lock())
+
+        assert isinstance(error.exception, ResponseTooLargeError)
+        assert error.retriable is False
+        assert "upload" not in services.blob_storage.calls
+
     @pytest.mark.parametrize("status_code,content_type,mime_type", [
         (200, "text/html; charset=utf-8", "text/html"),
         (403, "text/plain", "text/plain"),
