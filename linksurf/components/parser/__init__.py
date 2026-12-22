@@ -26,7 +26,10 @@ from linksurf.utils.url import deduplicate_urls
 
 class Parser(ConsumerComponent):
     NAME = "Parser"
-    TOPIC = "url.parse"
+    CONCURRENCY = {
+        ResourceType.PAGE: 10,
+        ResourceType.SITEMAP: 2,
+    }
 
     blob_storage: BlobStorage
     cache: Cache
@@ -51,7 +54,8 @@ class Parser(ConsumerComponent):
         self.blob_storage = services.blob_storage
         self.cache = services.cache
 
-        await self.subscribe(self.TOPIC, self.parse, concurrency=10)
+        for resource, concurrency in self.CONCURRENCY.items():
+            await self.subscribe(f"url.parse.{resource.value}", self.parse, concurrency=concurrency)
 
     async def parse(self, payload: Payload) -> Error | None:
         if payload.content is None:

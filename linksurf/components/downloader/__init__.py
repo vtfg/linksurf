@@ -149,7 +149,7 @@ class Downloader(LooperComponent):
 
         payload.published = True
 
-        await self.publish("url.parse", payload)
+        await self.publish(f"url.parse.{payload.resource.value}", payload)
 
         return None
 

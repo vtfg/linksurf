@@ -7,6 +7,17 @@ from tests.fakes.broker import FakeBroker
 
 
 class TestParser:
+    async def test_subscribes_with_independent_concurrency(self, settings, services):
+        broker = FakeBroker()
+        parser = Parser(broker)
+
+        await parser.on_start(settings, services)
+
+        assert {topic: limit for topic, (_, limit) in broker.handlers.items()} == {
+            "url.parse.page": 10,
+            "url.parse.sitemap": 2,
+        }
+
     @pytest.mark.parametrize('language,code,expected', [
         ('pt', 'pt', 'pt'), ('en', 'en', 'en'), ('user-controlled-label', 'user', 'unknown'),
     ])

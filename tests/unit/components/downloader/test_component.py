@@ -45,6 +45,28 @@ class TestDownloader:
         assert result.decision is Decision.ALLOW
         assert result.metadata == {"content_type": content_type}
 
+    @pytest.mark.parametrize("resource, content_type, topic", [
+        (ResourceType.PAGE, "text/html", "url.parse.page"),
+        (ResourceType.SITEMAP, "application/xml", "url.parse.sitemap"),
+    ])
+    async def test_routes_download_to_parser_queue(self, settings, services, resource, content_type, topic):
+        broker = FakeBroker()
+        downloader = Downloader(broker, AsyncMock())
+        payload = Payload(URL("https://example.com/feed"), resource=resource, crawl_id="crawl", priority=4)
+
+        def fetch(request):
+            return HTTPResponse(request.url, 200, {"Content-Type": content_type}, b"body", "utf-8", 1, [], request)
+
+        services.database.mock("activate_crawl", True)
+        services.fetcher.mock("http", fetch)
+        services.blob_storage.mock("upload", None)
+
+        with patch.object(LooperComponent, "loop", new_callable=AsyncMock):
+            await downloader.on_start(settings, services)
+
+        assert await downloader.download(payload, asyncio.Lock()) is None
+        assert broker.messages == {topic: [(payload, 4)]}
+
     async def test_oversized_download_is_not_retried_or_stored(self, settings, services):
         payload = Payload(URL("https://example.com/"), crawl_id="crawl")
         component = Downloader(FakeBroker(), AsyncMock())
