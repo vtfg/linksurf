@@ -48,13 +48,19 @@ class TestDownloader:
     @pytest.mark.parametrize("resource, content_type, topic", [
         (ResourceType.PAGE, "text/html", "url.parse.page"),
         (ResourceType.SITEMAP, "application/xml", "url.parse.sitemap"),
+        (ResourceType.SITEMAP, "text/plain", "url.parse.sitemap"),
+        (ResourceType.PAGE, "text/plain", "url.parse.page"),
+        (ResourceType.PAGE, "text/xml", "url.parse.page"),
+        (ResourceType.PAGE, "application/gzip", "url.parse.page"),
     ])
     async def test_routes_download_to_parser_queue(self, settings, services, resource, content_type, topic):
         broker = FakeBroker()
-        downloader = Downloader(broker, AsyncMock())
+        component = Downloader(broker, AsyncMock())
         payload = Payload(URL("https://example.com/feed"), resource=resource, crawl_id="crawl", priority=4)
 
         def fetch(request):
+            assert request.max_bytes == (FIFTY_MEGABYTES_IN_BYTES if payload.is_sitemap else TEN_MEGABYTES_IN_BYTES)
+
             return HTTPResponse(request.url, 200, {"Content-Type": content_type}, b"body", "utf-8", 1, [], request)
 
         services.database.mock("activate_crawl", True)
@@ -62,9 +68,9 @@ class TestDownloader:
         services.blob_storage.mock("upload", None)
 
         with patch.object(LooperComponent, "loop", new_callable=AsyncMock):
-            await downloader.on_start(settings, services)
+            await component.on_start(settings, services)
 
-        assert await downloader.download(payload, asyncio.Lock()) is None
+        assert await component.download(payload, asyncio.Lock()) is None
         assert broker.messages == {topic: [(payload, 4)]}
 
     async def test_oversized_download_is_not_retried_or_stored(self, settings, services):

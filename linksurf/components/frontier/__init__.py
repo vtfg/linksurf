@@ -1,7 +1,7 @@
 from uuid import uuid4
 
 from linksurf.broker.base import Broker
-from linksurf.common.models import Country, Crawl, ResourceType
+from linksurf.common.models import Country, Crawl, ResourceType, URL
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
@@ -64,6 +64,14 @@ class Frontier(ConsumerComponent):
 
         payload.crawl_id = payload.crawl_id or uuid4().hex
 
+        # classify ordinary links before extension filtering and download scheduling.
+        filename = payload.url.path.rsplit("/", 1)[-1].lower()
+
+        named_sitemap = "sitemap" in filename and filename.endswith((".xml", ".txt", ".txt.gz"))
+
+        if named_sitemap or filename.endswith(".xml.gz"):
+            payload.resource = ResourceType.SITEMAP
+
         proceed, error = await self.rule(payload)
 
         if error is not None:
@@ -85,7 +93,7 @@ class Frontier(ConsumerComponent):
         if error is not None:
             return error
 
-        # robots.txt declarations apply to the origin even if this particular path was denied
+        # robots declarations apply to the origin even when this path is denied
         sitemaps = payload.metadata.pop("sitemaps", [])
 
         if sitemaps:
@@ -146,9 +154,17 @@ class Frontier(ConsumerComponent):
         return None
 
     async def _publish_sitemaps(self, source: Payload, locations: list[str]) -> None:
+        urls = [
+            url for url in deduplicate_urls(locations)
+            if url.scheme in ("http", "https") and not any(c.isspace() for c in url.address)
+        ]
+
+        if not urls:
+            urls = [URL(f"{source.url.origin}/sitemap.xml")]
+
         targets = []
 
-        for url in deduplicate_urls(locations):
+        for url in urls:
             if url.address == source.url.address:
                 source.resource = ResourceType.SITEMAP
             else:

@@ -39,6 +39,25 @@ class SitemapExtractor(Extractor):
         if len(contents) > FIFTY_MEGABYTES_IN_BYTES:
             raise ValueError("Uncompressed sitemap size limit exceeded.")
 
+        # XML can also be served as text/plain. Recognize only lists of absolute URLs.
+        prefix = contents.removeprefix(b"\xef\xbb\xbf").lstrip()[:8].lower()
+
+        if prefix.startswith((b"http://", b"https://")):
+            locations = []
+
+            for line in contents.decode("utf-8-sig").splitlines():
+                location = line.strip()
+
+                if not location:
+                    continue
+
+                if not location.lower().startswith(("http://", "https://")) or len(location.split()) != 1:
+                    raise ValueError("Invalid plain-text sitemap.")
+
+                locations.append(location)
+
+            return Sitemap(is_index=False, locations=locations)
+
         root = fromstring(contents, parser=XMLParser(target=SitemapBuilder()))
         namespace = SITEMAP_NAMESPACE if root.tag.startswith(SITEMAP_NAMESPACE) else ""
         name = root.tag.removeprefix(namespace)
