@@ -2,7 +2,7 @@ from collections import defaultdict
 from typing import Any, Callable
 
 from linksurf.broker.base import Broker
-from linksurf.common.constants import MIN_QUEUE_PRIORITY
+from linksurf.common.payload import Payload
 
 
 class FakeBroker(Broker):
@@ -13,8 +13,9 @@ class FakeBroker(Broker):
     async def subscribe(self, topic: str, handler: Callable[[Any], Any], concurrency: int = 1):
         self.handlers[topic] = (handler, concurrency)
 
-    async def publish(self, topic: str, data: Any, priority: int = MIN_QUEUE_PRIORITY):
-        self.messages[topic].append((data, priority))
+    async def publish(self, topic: str, *messages: tuple[Payload, int]) -> None:
+        for payload, priority in messages:
+            self.messages[topic].append((payload, priority))
 
-        if self.handlers.get(topic):
-            await self.handlers[topic][0](data)
+            if self.handlers.get(topic):
+                await self.handlers[topic][0](payload)

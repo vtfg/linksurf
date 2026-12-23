@@ -496,13 +496,10 @@ class Component:
 
         return error
 
-    async def publish(self, topic: str, data: Payload | list[Payload]) -> None:
+    async def publish(self, topic: str, *payloads: Payload) -> None:
         from linksurf.events import ComponentPublishEvent
 
-        payloads = data if isinstance(data, list) else [data]
-
-        for payload in payloads:
-            await self.broker.publish(topic, payload, payload.priority)
+        await self.broker.publish(topic, *((payload, payload.priority) for payload in payloads))
 
         await EventBus().emit(ComponentPublishEvent(
             component=self.NAME, topic=topic,

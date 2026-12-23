@@ -1,5 +1,8 @@
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 
+from linksurf.broker.rabbitmq import PUBLISH_BATCH_SIZE, RabbitMQBroker
 from linksurf.common.models import Content, HTTPResponseSummary, MimeType, ResourceType, URL
 from linksurf.common.payload import Payload
 from linksurf.components.parser import Parser
@@ -17,6 +20,43 @@ class TestParser:
             "url.parse.page": 10,
             "url.parse.sitemap": 2,
         }
+
+    @pytest.mark.parametrize("source", [ResourceType.PAGE, ResourceType.SITEMAP])
+    @pytest.mark.parametrize("already_seen,expected_confirms", [(False, 2), (True, 0)])
+    async def test_counts_rabbitmq_confirms_by_destination_queue(
+        self, metrics, services, settings, listener, source, already_seen, expected_confirms,
+    ):
+        queue = MagicMock(bind=AsyncMock(), consume=AsyncMock())
+        channel = MagicMock(set_qos=AsyncMock(), declare_queue=AsyncMock(return_value=queue))
+        broker = RabbitMQBroker()
+        broker.connection = MagicMock(channel=AsyncMock(return_value=channel))
+        broker.exchange = MagicMock(publish=AsyncMock())
+        parser = Parser(broker)
+        if source is ResourceType.PAGE:
+            entries = "".join(f'<a href="/{index}">Link</a>' for index in range(PUBLISH_BATCH_SIZE + 1))
+            body = f'<html lang="pt"><body>{entries}</body></html>'.encode()
+            response = HTTPResponseSummary(200, {"Content-Type": "text/html"}, "utf-8", 1, len(body), [])
+            payload = Payload(URL("https://example.com/"), content=Content("key", MimeType.HTML), response=response)
+        else:
+            entries = "".join(
+                f"<url><loc>https://example.com/{index}</loc></url>" for index in range(PUBLISH_BATCH_SIZE + 1)
+            )
+            body = f"<urlset>{entries}</urlset>".encode()
+            payload = Payload(URL("https://example.com/map"), content=Content("key", MimeType.XML))
+
+        services.blob_storage.mock("download", body)
+        services.database.mock("record_language", None)
+        services.cache.mock("are_urls_seen", lambda urls: [already_seen] * len(urls))
+        await parser.on_start(settings, services)
+
+        assert await parser.parse(payload) is None
+
+        metric = "linksurf_broker_publish_confirm_duration_seconds_count"
+        assert (metrics.registry.get_sample_value(metric, {"queue": "url.process"}) or 0) == expected_confirms
+        assert metrics.registry.get_sample_value(metric, {"queue": "url.store"}) == 1
+        assert [call.kwargs["routing_key"] for call in broker.exchange.publish.await_args_list] == (
+            ["url.process"] * expected_confirms + ["url.store"]
+        )
 
     @pytest.mark.parametrize('language,code,expected', [
         ('pt', 'pt', 'pt'), ('en', 'en', 'en'), ('user-controlled-label', 'user', 'unknown'),

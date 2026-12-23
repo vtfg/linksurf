@@ -33,14 +33,20 @@ HTTP/queue and collector sections.
   exceptions are preserved as categories; opaque proxy errors may only identify a connection failure.
 - Critical writes: operation counts, failures/cancellations and duration for MongoDB admission,
   crawl updates and S3 uploads. Handled admission conflicts are successful idempotent operations.
+- Broker confirms measure the worker's wait per RabbitMQ message, grouped by destination queue. One
+  message can carry up to 32 URLs. Timing starts after acquiring a bulk publish slot.
+- Redis seen checks measure the worker's wait per Redis command. `SISMEMBER` checks one URL and
+  `SMISMEMBER` checks a batch. Both service timers include failed and cancelled waits.
 
 Component metrics use a bounded `component` label. Outcomes are `success`, `rejected`, `duplicate`, `error`
 and `cancelled`. Errors and cancellation take precedence over normal outcomes.
 URLs, crawl IDs, correlation IDs and exception messages never become metric labels.
 
 The Components section includes completed run counts, average execution time and
-result percentages for each rule and filter within its component. The
-HTTP and queues section includes request counts, final HTTP status codes and average
+result percentages for each rule and filter within its component. The Services section shows write
+timings and outcomes alongside mean and p95 latency and operations per second for publish confirms
+and seen checks. Publish rates are grouped by destination queue, and seen-check rates are grouped by
+Redis command. The HTTP and queues section includes request counts, final HTTP status codes and average
 request duration. Counters use `increase()` for the selected time range; durations
 are weighted across workers using histogram sums and counts. Result percentages use
 the adaptive rate interval and include errors and cancellations in the denominator.

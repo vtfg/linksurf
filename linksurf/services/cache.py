@@ -6,6 +6,7 @@ import redis.asyncio as redis
 
 from linksurf.common.models import URL
 from linksurf.common.settings import Settings
+from linksurf.observability import metrics
 from linksurf.services.base import Service
 
 ONE_DAY_IN_SECONDS = 60 * 60 * 24
@@ -172,7 +173,10 @@ class RedisCache(Cache):
         if self._client is None:
             raise RuntimeError("Service not started.")
 
-        return await self._client.sismember(_URL_SEEN_CACHE_KEY, url.hash) == 1
+        url_hash = url.hash
+
+        with metrics.redis_seen_check_duration.labels(command="SISMEMBER").time():
+            return await self._client.sismember(_URL_SEEN_CACHE_KEY, url_hash) == 1
 
     async def are_urls_seen(self, urls: list[URL]) -> list[bool]:
         if self._client is None:
@@ -181,10 +185,10 @@ class RedisCache(Cache):
         if not urls:
             return []
 
-        results = await self._client.smismember(
-            _URL_SEEN_CACHE_KEY,
-            [url.hash for url in urls],
-        )
+        hashes = [url.hash for url in urls]
+
+        with metrics.redis_seen_check_duration.labels(command="SMISMEMBER").time():
+            results = await self._client.smismember(_URL_SEEN_CACHE_KEY, hashes)
 
         return [bool(result) for result in results]
 

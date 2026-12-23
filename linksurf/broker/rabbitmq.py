@@ -1,15 +1,22 @@
 import asyncio
 import json
-from typing import Any, Callable, Awaitable
+from collections.abc import Sequence
+from contextlib import nullcontext
+from itertools import batched, groupby
+from typing import Callable, Awaitable
 
 import aio_pika
 
 from linksurf.broker.base import Broker
-from linksurf.common.constants import MAX_QUEUE_PRIORITY, MIN_QUEUE_PRIORITY
+from linksurf.common.constants import MAX_QUEUE_PRIORITY
 from linksurf.common.payload import Payload
 from linksurf.logger import Logger
+from linksurf.observability import metrics
 
 EXCHANGE = "linksurf.exchange"
+PUBLISH_BATCH_SIZE = 32
+PUBLISH_CONFIRM_WINDOW = 8
+MAX_BULK_CONFIRMS_IN_FLIGHT = 32
 
 
 class RabbitMQBroker(Broker):
@@ -26,6 +33,7 @@ class RabbitMQBroker(Broker):
 
         self._consumers: list[tuple[aio_pika.abc.AbstractQueue, str]] = []
         self._in_flight: set[asyncio.Task] = set()
+        self._bulk_confirm_slots = asyncio.Semaphore(MAX_BULK_CONFIRMS_IN_FLIGHT)
 
     async def connect(self):
         connection = await aio_pika.connect_robust(
@@ -35,7 +43,7 @@ class RabbitMQBroker(Broker):
             password=self.password,
         )
 
-        channel = await connection.channel()
+        channel = await connection.channel(publisher_confirms=True)
         exchange = await channel.declare_exchange(name=EXCHANGE, type="direct", durable=True)
         await channel.set_qos(prefetch_count=1)
 
@@ -52,9 +60,6 @@ class RabbitMQBroker(Broker):
         self.connection = None
         self.channel = None
         self.exchange = None
-
-    async def seed(self, topic: str, data: Any):
-        await self.publish(topic, data, MAX_QUEUE_PRIORITY)
 
     async def subscribe(self, topic: str, handler: Callable[[Payload], Awaitable[None]], concurrency: int = 1):
         if concurrency < 1:
@@ -76,35 +81,89 @@ class RabbitMQBroker(Broker):
             try:
                 async with message.process(ignore_processed=True):
                     try:
-                        data = Payload.from_dict(json.loads(message.body))
+                        payloads = self._decode_payloads(message.body)
                     except Exception as e:
-                        Logger().error("broker.malformed_message", exception=str(e))
+                        Logger().error(
+                            "broker.malformed_message",
+                            queue=topic,
+                            routing_key=message.routing_key,
+                            message_id=message.message_id,
+                            exception=str(e),
+                        )
 
                         await message.reject(requeue=False)
 
                         return
 
-                    await handler(data)
+                    for payload in payloads:
+                        await handler(payload)
             finally:
                 self._in_flight.discard(task)
 
         consumer_tag = await queue.consume(callback)
         self._consumers.append((queue, consumer_tag))
 
-    async def publish(self, topic: str, data: Any, priority: int = MIN_QUEUE_PRIORITY):
-        if self.exchange is None:
+    async def publish(self, topic: str, *messages: tuple[Payload, int]) -> None:
+        exchange = self.exchange
+
+        if exchange is None:
             raise RuntimeError("Broker is not connected.")
 
-        await self.exchange.publish(
-            aio_pika.Message(
-                body=json.dumps(data.to_dict()).encode(),
+        bulk = len(messages) > PUBLISH_BATCH_SIZE
+        confirm_duration = metrics.broker_publish_confirm_duration.labels(queue=topic)
+
+        async def publish_batch(batch: Sequence[Payload], batch_priority: int) -> None:
+            if len(batch) == 1:
+                body = batch[0].to_dict()
+            else:
+                body = {"payloads": [payload.to_dict() for payload in batch]}
+
+            message = aio_pika.Message(
+                body=json.dumps(body).encode(),
                 content_type="application/json",
                 content_encoding="utf-8",
                 delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
-                priority=priority,
-            ),
-            routing_key=topic,
-        )
+                priority=batch_priority,
+            )
+
+            slot = self._bulk_confirm_slots if bulk else nullcontext()
+
+            async with slot:
+                with confirm_duration.time():
+                    await exchange.publish(message, routing_key=topic)
+
+        groups = groupby(messages, key=lambda message: message[1])
+
+        for batch_priority, group in groups:
+            payloads = (payload for payload, _ in group)
+            batches = batched(payloads, PUBLISH_BATCH_SIZE)
+
+            for window in batched(batches, PUBLISH_CONFIRM_WINDOW):
+                if len(window) == 1:
+                    await publish_batch(window[0], batch_priority)
+
+                    continue
+
+                # Settle each in-flight publish before propagating a failed confirmation.
+                results = await asyncio.gather(
+                    *(publish_batch(batch, batch_priority) for batch in window),
+                    return_exceptions=True,
+                )
+
+                for result in results:
+                    if isinstance(result, BaseException):
+                        raise result
+
+    @staticmethod
+    def _decode_payloads(body: bytes) -> list[Payload]:
+        data = json.loads(body)
+        if isinstance(data, dict) and "payloads" in data:
+            payloads = data["payloads"]
+            if not isinstance(payloads, list) or not 1 <= len(payloads) <= PUBLISH_BATCH_SIZE:
+                raise ValueError("Invalid payload batch.")
+            return [Payload.from_dict(payload) for payload in payloads]
+
+        return [Payload.from_dict(data)]
 
     async def loop(self):
         # every queue is already being consumed at this point (subscribe() was called

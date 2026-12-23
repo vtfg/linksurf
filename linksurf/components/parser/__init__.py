@@ -153,7 +153,12 @@ class Parser(ConsumerComponent):
 
         await self._publish_urls(payload, sitemap.locations, resource)
 
-    async def _publish_urls(self, payload: Payload, locations: Iterable[str], resource: ResourceType):
+    async def _publish_urls(
+        self,
+        payload: Payload,
+        locations: Iterable[str],
+        resource: ResourceType,
+    ) -> None:
         urls = deduplicate_urls(locations, exclude=payload.url.address)
 
         for batch in batched(urls, 500):
@@ -169,11 +174,11 @@ class Parser(ConsumerComponent):
                 # The Frontier still deduplicates every URL.
                 seen_results = [False] * len(batch)
 
-            unseen = [
+            unseen = tuple(
                 Payload(url, resource=resource)
                 for url, seen in zip(batch, seen_results)
                 if not seen
-            ]
+            )
 
             if unseen:
-                await self.publish("url.process", unseen)
+                await self.publish("url.process", *unseen)

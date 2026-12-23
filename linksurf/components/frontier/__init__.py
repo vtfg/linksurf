@@ -171,4 +171,4 @@ class Frontier(ConsumerComponent):
                 targets.append(Payload(url, resource=ResourceType.SITEMAP))
 
         if targets:
-            await self.publish(self.TOPIC, targets)
+            await self.publish(self.TOPIC, *targets)

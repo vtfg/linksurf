@@ -171,6 +171,22 @@ class Metrics:
             registry=self.registry,
         )
 
+        self.broker_publish_confirm_duration = Histogram(
+            "linksurf_broker_publish_confirm_duration_seconds",
+            "RabbitMQ publish-confirm wait by destination queue",
+            ("queue",),
+            buckets=(*DURATION_BUCKETS, 120, 300, 600),
+            registry=self.registry,
+        )
+
+        self.redis_seen_check_duration = Histogram(
+            "linksurf_redis_seen_check_duration_seconds",
+            "Redis seen-URL lookup duration by command",
+            ("command",),
+            buckets=(*DURATION_BUCKETS, 120, 300, 600),
+            registry=self.registry,
+        )
+
         self.write_operations = Counter(
             "linksurf_storage_writes_total",
             "Critical database and object-storage write operations",

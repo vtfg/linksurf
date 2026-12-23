@@ -1,8 +1,9 @@
 import asyncio
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from linksurf.broker.rabbitmq import RabbitMQBroker
 from linksurf.common.constants import FIFTY_MEGABYTES_IN_BYTES, TEN_MEGABYTES_IN_BYTES
 from linksurf.common.models import (
     HTTPRequest, HTTPRequestMetadata, HTTPResponse, HTTPResponseSummary, MimeType, ResourceType, URL,
@@ -54,7 +55,8 @@ class TestDownloader:
         (ResourceType.PAGE, "application/gzip", "url.parse.page"),
     ])
     async def test_routes_download_to_parser_queue(self, settings, services, metrics, resource, content_type, topic):
-        broker = FakeBroker()
+        broker = RabbitMQBroker()
+        broker.exchange = MagicMock(publish=AsyncMock())
         component = Downloader(broker, AsyncMock())
         payload = Payload(URL("https://example.com/feed"), resource=resource, crawl_id="crawl", priority=4)
 
@@ -72,8 +74,19 @@ class TestDownloader:
             await component.on_start(settings, services)
 
         assert await component.download(payload, asyncio.Lock()) is None
-        assert broker.messages == {topic: [(payload, 4)]}
-        assert metrics.registry.get_sample_value("linksurf_content_size_bytes_sum", {"resource": resource.value}) == 4
+
+        broker.exchange.publish.assert_awaited_once()
+        publish = broker.exchange.publish.await_args
+        message = publish.args[0]
+        labels = {"resource": resource.value}
+
+        assert publish.kwargs["routing_key"] == topic
+        assert message.priority == 4
+        assert broker._decode_payloads(message.body)[0].to_dict() == payload.to_dict()
+        assert metrics.registry.get_sample_value("linksurf_content_size_bytes_sum", labels) == 4
+        assert metrics.registry.get_sample_value(
+            "linksurf_broker_publish_confirm_duration_seconds_count", {"queue": topic},
+        ) == 1
 
     async def test_oversized_download_is_not_retried_or_stored(self, settings, services):
         payload = Payload(URL("https://example.com/"), crawl_id="crawl")

@@ -448,7 +448,7 @@ class TestBaseComponent:
         payload2 = Payload(url=URL("https://example.com/2"), priority=2)
         payload3 = Payload(url=URL("https://example.com/3"), priority=3)
 
-        await component.publish("topic", [payload2, payload3])
+        await component.publish("topic", payload2, payload3)
 
         assert listener.calls == {
             "component.publish": 2,

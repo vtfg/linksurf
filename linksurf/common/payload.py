@@ -92,6 +92,9 @@ class Payload:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Payload:
+        if not isinstance(data, dict) or "url" not in data:
+            raise ValueError("Payload requires a top-level 'url' field.")
+
         content = data.get("content")
         request = data.get("request")
         response = data.get("response")

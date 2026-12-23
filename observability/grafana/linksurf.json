@@ -2,7 +2,7 @@
   "uid": "linksurf",
   "title": "Linksurf",
   "schemaVersion": 39,
-  "version": 8,
+  "version": 13,
   "refresh": "1m",
   "time": {
     "from": "now-1h",
@@ -2475,7 +2475,7 @@
     },
     {
       "id": 45,
-      "title": "Storage writes",
+      "title": "Services",
       "type": "row",
       "collapsed": true,
       "gridPos": {
@@ -2666,6 +2666,132 @@
             }
           },
           "id": 47
+        },
+        {
+          "id": 60,
+          "title": "Publish-confirm latency",
+          "description": "Worker wait per RabbitMQ message, grouped by destination queue. Includes failed and cancelled waits.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 70,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (queue) (rate(linksurf_broker_publish_confirm_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])) / sum by (queue) (rate(linksurf_broker_publish_confirm_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
+              "refId": "A",
+              "legendFormat": "{{queue}} mean"
+            },
+            {
+              "expr": "histogram_quantile(0.95, sum by (le,queue) (rate(linksurf_broker_publish_confirm_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
+              "refId": "B",
+              "legendFormat": "{{queue}} p95"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 61,
+          "title": "Publish confirms/sec",
+          "description": "Publish-confirm waits completed per second by destination queue, including failures and cancellations.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 70,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (queue) (rate(linksurf_broker_publish_confirm_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
+              "refId": "A",
+              "legendFormat": "{{queue}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 63,
+          "title": "Seen-check latency",
+          "description": "Worker wait per Redis seen-URL lookup. SISMEMBER checks a single URL and SMISMEMBER checks a batch.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 78,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (command) (rate(linksurf_redis_seen_check_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])) / sum by (command) (rate(linksurf_redis_seen_check_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
+              "refId": "A",
+              "legendFormat": "{{command}} mean"
+            },
+            {
+              "expr": "histogram_quantile(0.95, sum by (le,command) (rate(linksurf_redis_seen_check_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
+              "refId": "B",
+              "legendFormat": "{{command}} p95"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 64,
+          "title": "Seen checks/sec",
+          "description": "Seen-check commands completed per second, including failures and cancellations. A batch counts as one command.",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 78,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (command) (rate(linksurf_redis_seen_check_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
+              "refId": "A",
+              "legendFormat": "{{command}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            },
+            "overrides": []
+          }
         }
       ]
     },
