@@ -677,3 +677,42 @@ class TestFrontier:
             "prioritizer.start": 1,
             "prioritizer.finish": 1,
         }
+
+    @pytest.mark.parametrize("path, sitemap, admitted", [
+        ("/sitemap.xml", True, True),
+        ("/articles/POST-SITEMAP2.XML?lang=en", True, True),
+        ("/sitemap.txt", True, True),
+        ("/articles/part-2.xml.gz", True, True),
+        ("/backup.tar.gz", False, False),
+        ("/sitemap.html", False, True),
+    ])
+    async def test_classifies_sitemap_links_before_rules(self, settings, services, path, sitemap, admitted):
+        component = Frontier(FakeBroker())
+        component.filters = []
+        payload = Payload(URL("https://example.com" + path))
+        services.cache.mock("is_url_seen", False)
+        services.cache.mock("mark_url_seen", None)
+        services.cache.mock("get_domain_metrics", None)
+        services.database.mock("save_domain", None)
+        services.database.mock("register_url", True)
+        services.database.mock("update_crawl", True)
+
+        await component.on_start(settings, services)
+
+        assert await component.run(payload, component.process) is None
+        assert payload.is_sitemap is sitemap
+        assert payload.admitted is admitted
+
+    @pytest.mark.parametrize("locations, expected", [
+        (["/relative.xml", "https://[broken", "ftp://example.com/file"], "https://example.com/sitemap.xml"),
+        (["https://example.com:invalid/feed", "https://cdn.example.com/map"], "https://cdn.example.com/map"),
+    ])
+    async def test_fallback_only_when_no_usable_declaration(self, locations, expected):
+        broker = FakeBroker()
+        component = Frontier(broker)
+
+        await component._publish_sitemaps(Payload(URL("https://example.com/")), locations)
+
+        [(target, _)] = broker.messages["url.process"]
+        assert target.url.address == expected
+        assert target.is_sitemap

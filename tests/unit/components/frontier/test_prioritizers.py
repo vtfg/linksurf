@@ -1,6 +1,6 @@
 import pytest
 
-from linksurf.common.models import URL
+from linksurf.common.models import ResourceType, URL
 from linksurf.common.payload import Payload
 from linksurf.components.frontier import MultiFactorPrioritizer
 from linksurf.services.cache import DomainMetrics
@@ -104,8 +104,9 @@ class TestMultiFactorPrioritizer:
             "get_domain_metrics": 1,
         }
 
-    async def test_uses_metrics_and_url_factors(self, settings, services):
-        payload = Payload(url=URL("https://example.com:8443/a/b?one=1&two=2"))
+    @pytest.mark.parametrize("resource, expected", [(ResourceType.PAGE, 3), (ResourceType.SITEMAP, 4)])
+    async def test_uses_metrics_and_url_factors(self, settings, services, resource, expected):
+        payload = Payload(url=URL("https://example.com:8443/a/b?one=1&two=2"), resource=resource)
         prioritizer = MultiFactorPrioritizer()
         cache = services.cache
 
@@ -120,14 +121,15 @@ class TestMultiFactorPrioritizer:
         response = await prioritizer.execute(payload)
 
         assert response.error is None
-        assert response.priority == 3
+        assert response.priority == expected
         assert cache.calls == {
             "on_start": 1,
             "get_domain_metrics": 1,
         }
 
-    async def test_returns_maximum_priority(self, settings, services):
-        payload = Payload(url=URL("https://example.com"))
+    @pytest.mark.parametrize("resource", [ResourceType.PAGE, ResourceType.SITEMAP])
+    async def test_returns_maximum_priority(self, settings, services, resource):
+        payload = Payload(url=URL("https://example.com"), resource=resource)
         prioritizer = MultiFactorPrioritizer()
         cache = services.cache
 

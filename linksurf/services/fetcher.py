@@ -199,11 +199,11 @@ class HTTPXFetcher(Fetcher):
 
             with timer:
                 async with self._client.stream(
-                    method=request.method,
-                    url=request.url,
-                    headers=headers,
-                    timeout=request.timeout,
-                    follow_redirects=request.follow_redirects,
+                        method=request.method,
+                        url=request.url,
+                        headers=headers,
+                        timeout=request.timeout,
+                        follow_redirects=request.follow_redirects,
                 ) as response:
                     if request.max_bytes is None:
                         body = await response.aread()

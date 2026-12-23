@@ -20,6 +20,7 @@ from linksurf.common.models import (
     ComponentExecution,
     Crawl,
     CrawlStatus,
+    ResourceType,
     WorkerModel,
 )
 from linksurf.common.payload import Payload
@@ -77,7 +78,9 @@ class Database(Service):
     NAME = "database"
 
     async def get_pending_work_stats(self) -> PendingWorkStats:
-        """Count all durable pending URLs and find the oldest pending crawl."""
+        """
+        Count all durable pending URLs and find the oldest pending crawl.
+        """
 
         raise NotImplementedError()
 
@@ -101,7 +104,9 @@ class Database(Service):
         raise NotImplementedError()
 
     async def activate_crawl(self, hash: str, crawl_id: str, *, retrying: bool = False) -> bool:
-        """Activate an existing crawl by ID and consume its matching pending work."""
+        """
+        Activate an existing crawl by ID and consume its matching pending work.
+        """
 
         raise NotImplementedError()
 
@@ -178,7 +183,9 @@ class Database(Service):
         raise NotImplementedError()
 
     async def upsert_worker(self, worker: WorkerModel) -> None:
-        """Refresh a worker lease or reject a live lease held by another process."""
+        """
+        Refresh a worker lease or reject a live lease held by another process.
+        """
 
         raise NotImplementedError()
 
@@ -288,7 +295,8 @@ class MongoDatabase(Database):
             existing = await self._database["urls"].find_one({"hash": url.hash}, {"crawls.id": 1})
 
             return bool(
-                existing and url.crawls and any(crawl["id"] == url.crawls[-1].id for crawl in existing.get("crawls", []))
+                existing and url.crawls and any(
+                    crawl["id"] == url.crawls[-1].id for crawl in existing.get("crawls", []))
             )
 
     async def start_crawl(self, hash: str, crawl: Crawl) -> None:
@@ -303,8 +311,13 @@ class MongoDatabase(Database):
         if document.get("pending") or any(item["id"] == crawl.id for item in document.get("crawls", [])):
             return
 
+        history = document.get("crawls", [])
+
+        if history:
+            crawl.resource = ResourceType(history[-1].get("resource", crawl.resource))
+
         payload = Payload(URL(document["address"]), crawl_id=crawl.id, priority=document.get("priority", 0),
-                          crawl_started_at=crawl.started_at)
+                          crawl_started_at=crawl.started_at, resource=crawl.resource)
 
         await self._database["urls"].update_one(
             {"hash": hash, "crawls.id": {"$ne": crawl.id}, "pending": None},

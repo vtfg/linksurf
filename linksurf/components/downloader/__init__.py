@@ -3,11 +3,12 @@ from urllib.parse import urljoin
 
 from linksurf.backqueue import BackQueue
 from linksurf.broker.base import Broker
-from linksurf.common.constants import MAX_REDIRECT_DEPTH, TEN_MEGABYTES_IN_BYTES
+from linksurf.common.constants import MAX_REDIRECT_DEPTH, FIFTY_MEGABYTES_IN_BYTES, TEN_MEGABYTES_IN_BYTES
 from linksurf.common.models import (
     HTTPRequest,
     HTTPRequestMetadata,
     MimeType,
+    SITEMAP_MIME_TYPES,
     Redirect,
     URL,
     HTTPResponse,
@@ -16,12 +17,13 @@ from linksurf.common.payload import Content, Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
 from linksurf.components.base import LooperComponent
-from linksurf.components.downloader.filters import ContentTypeFilter, content_type_from_header
+from linksurf.components.downloader.filters import ContentTypeFilter
 from linksurf.events import CrawlStartEvent
 from linksurf.events.bus import EventBus
 from linksurf.observability import current_observation, Outcome, metrics
 from linksurf.services import Services, Fetcher, BlobStorage, Cache, Database
 from linksurf.services.fetcher import ResponseTooLargeError
+from linksurf.utils.http import content_type_from_header
 
 
 class Downloader(LooperComponent):
@@ -40,7 +42,7 @@ class Downloader(LooperComponent):
         self.back_queue = back_queue
 
         self.filters = [
-            ContentTypeFilter(allowed=[MimeType.HTML])
+            ContentTypeFilter(allowed=[MimeType.HTML, *SITEMAP_MIME_TYPES]),
         ]
 
     async def on_start(self, settings: Settings, services: Services):
@@ -81,7 +83,8 @@ class Downloader(LooperComponent):
 
         async with lock:
             request = HTTPRequest(
-                url=payload.url.address, follow_redirects=False, max_bytes=TEN_MEGABYTES_IN_BYTES,
+                url=payload.url.address, follow_redirects=False,
+                max_bytes=FIFTY_MEGABYTES_IN_BYTES if payload.is_sitemap else TEN_MEGABYTES_IN_BYTES,
                 metadata=HTTPRequestMetadata(correlation_id=payload.correlation_id, component="Downloader")
             )
 
@@ -113,7 +116,7 @@ class Downloader(LooperComponent):
         content_type = content_type_from_header(payload.response.content_type)
 
         try:
-            mime_type = MimeType((content_type or "").lower())
+            mime_type = MimeType(content_type or "")
         except ValueError:
             mime_type = MimeType.UNKNOWN
 
@@ -142,16 +145,11 @@ class Downloader(LooperComponent):
         except Exception as e:
             return Error("Blob upload failed.", retriable=True, exception=e)
 
-        try:
-            mime_type = MimeType(content_type)
-        except ValueError:
-            mime_type = MimeType.UNKNOWN
-
         payload.content = Content(key=key, type=mime_type)
 
         payload.published = True
 
-        await self.publish("url.parse", payload)
+        await self.publish(f"url.parse.{payload.resource.value}", payload)
 
         return None
 
@@ -177,7 +175,7 @@ class Downloader(LooperComponent):
         if payload.redirects[-1].depth >= MAX_REDIRECT_DEPTH:
             return Error("Redirect depth limit exceeded.", retriable=False)
 
-        redirect_payload = Payload(url=target, redirects=payload.redirects)
+        redirect_payload = Payload(url=target, redirects=payload.redirects, resource=payload.resource)
 
         await self.publish("url.process", redirect_payload)
 

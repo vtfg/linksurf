@@ -7,12 +7,13 @@ from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
 from linksurf.components.base import Decision, Filter, FilterResponse
-from linksurf.services import Cache, Fetcher, Services
+from linksurf.services import Cache, Fetcher, Lock, Services
 from linksurf.services.cache import ONE_DAY_IN_SECONDS, RobotsRecord
 from linksurf.services.fetcher import MaxRedirectsError
 from linksurf.utils.dns import check_domain_availability
 from linksurf.utils.env import get_env
 from linksurf.utils.geoip import IPInfoClient
+from linksurf.utils.http import content_type_from_header
 
 
 async def _reachable_ip(url: URL, cache: Cache, proxy: str | None) -> tuple[str | None, Error | None]:
@@ -124,105 +125,99 @@ class RobotsExclusionFilter(Filter):
 
     cache: Cache
     fetcher: Fetcher
+    lock: Lock
 
     async def on_start(self, settings: Settings, services: Services):
         self.identifier = settings.identifier
 
         self.cache = services.cache
         self.fetcher = services.fetcher
+        self.lock = services.lock
 
     async def execute(self, payload: Payload) -> FilterResponse:
+        origin = payload.url.origin
+
         try:
-            record = await self.cache.get_domain_robots_txt(payload.url.domain, payload.url.port)
+            record = await self.cache.get_domain_robots_txt(origin)
         except Exception as e:
             return FilterResponse(error=Error("Cache lookup failed.", retriable=True, exception=e))
 
-        cached = record is not None
-
-        if record is None:
-            record, error = await self._fetch(payload)
-
-            if error is not None:
-                return FilterResponse(error=error)
-
-            try:
-                await self.cache.save_domain_robots_txt(payload.url.domain, payload.url.port, record.status_code,
-                                                        record.content_type,
-                                                        record.text)
-            except Exception as e:
-                return FilterResponse(error=Error("Cache write failed.", retriable=True, exception=e))
-
-        available, can_fetch, delay, error = self._validate(record, payload.url.address)
-
-        if error is not None:
-            return FilterResponse(error=error)
-
-        decision = Decision.ALLOW if can_fetch else Decision.REJECT
-        return FilterResponse(decision=decision, metadata={
-            "robots": {"available": available, "can_fetch": can_fetch, "delay": delay, "cache_hit": cached},
-        })
-
-    async def _fetch(self, payload: Payload) -> tuple[RobotsRecord | None, Error | None]:
-        robots_url = f"{payload.url.origin}/robots.txt"
-
-        request = HTTPRequest(url=robots_url, follow_redirects=True,
-                              metadata=HTTPRequestMetadata(correlation_id=payload.correlation_id, component="Frontier"))
+        if record is not None:
+            return self._evaluate(payload.url, record, cached=True)
 
         try:
-            response = await self.fetcher.http(request)
+            async with self.lock.acquire(f"robots:{origin}", ttl_seconds=60, blocking_timeout_seconds=45):
+                # Another worker may have populated the cache while we waited.
+                record = await self.cache.get_domain_robots_txt(origin)
+                cached = record is not None
+
+                if record is None:
+                    record, error = await self._fetch_and_cache(payload)
+
+                    if error is not None:
+                        return FilterResponse(error=error)
+        except Exception as e:
+            return FilterResponse(error=Error("Robots cache refresh failed.", retriable=True, exception=e))
+
+        return self._evaluate(payload.url, record, cached=cached)
+
+    async def _fetch_and_cache(self, payload: Payload) -> tuple[RobotsRecord | None, Error | None]:
+        origin = payload.url.origin
+        request = HTTPRequest(
+            url=f"{origin}/robots.txt", follow_redirects=True,
+            metadata=HTTPRequestMetadata(correlation_id=payload.correlation_id, component="Frontier"),
+        )
+
+        try:
+            # Bound the entire redirect chain to less than the Redis lock lease.
+            response = await asyncio.wait_for(self.fetcher.http(request), timeout=request.timeout)
         except MaxRedirectsError:
-            return RobotsRecord(status_code=REDIRECT_LOOP_STATUS_CODE, content_type=None, text=""), None
+            record = RobotsRecord(status_code=REDIRECT_LOOP_STATUS_CODE, content_type=None, text="")
         except Exception as e:
             return None, Error("HTTP fetch failed.", retriable=True, exception=e)
+        else:
+            text = response.text if response.status_code == 200 else ""
+            record = RobotsRecord(response.status_code, response.content_type, text)
 
-        text = response.text if response.status_code == 200 else ""
+        try:
+            await self.cache.save_domain_robots_txt(origin, record)
+        except Exception as e:
+            return None, Error("Cache write failed.", retriable=True, exception=e)
 
-        return RobotsRecord(status_code=response.status_code, content_type=response.content_type, text=text), None
+        return record, None
 
-    def _validate(self, record: RobotsRecord, url: str) -> tuple[bool, bool, float | None, Error | None]:
-        """
-        Validates a robots.txt record (cached or freshly fetched) and returns (available, can_fetch, delay, error).
-        """
+    def _evaluate(self, url: URL, record: RobotsRecord, *, cached: bool) -> FilterResponse:
+        status = record.status_code
 
-        if record.status_code == 403:
-            return False, False, None, Error("Robots Exclusion Protocol access denied.", retriable=True,
-                                             delay_seconds=ONE_DAY_IN_SECONDS)
+        if status in (403, 429):
+            reason = "access denied" if status == 403 else "rate limited"
+            return FilterResponse(error=Error(
+                f"Robots Exclusion Protocol {reason}.", retriable=True, delay_seconds=ONE_DAY_IN_SECONDS,
+            ))
 
-        if record.status_code == 429:
-            return False, False, None, Error("Robots Exclusion Protocol rate limited.", retriable=True,
-                                             delay_seconds=ONE_DAY_IN_SECONDS)
+        available = status == 200 and content_type_from_header(record.content_type) == MimeType.TEXT
+        delay = None
+        declared = None
 
-        if record.status_code == REDIRECT_LOOP_STATUS_CODE:
-            return False, True, None, None
-
-        if 400 <= record.status_code < 500:
-            return False, True, None, None
-
-        if 500 <= record.status_code < 600:
-            return False, False, None, None
-
-        if record.status_code == 200:
-            content_type = record.content_type.split(";")[0].strip() if record.content_type else None
-
-            if content_type != MimeType.TEXT:
-                return False, True, None, None
-
-            parser = self._build_parser(record.text)
-
-            can_fetch = parser.can_fetch(self.identifier, url)
+        if available:
+            parser = RobotFileParser()
+            parser.parse(record.text.splitlines())
+            can_fetch = parser.can_fetch(self.identifier, url.address)
             delay = parser.crawl_delay(self.identifier)
+            declared = parser.site_maps()
+        else:
+            can_fetch = status in (200, REDIRECT_LOOP_STATUS_CODE) or 400 <= status < 500
 
-            return True, can_fetch, delay, None
+        metadata = {
+            "robots": {"available": available, "can_fetch": can_fetch, "delay": delay, "cache_hit": cached},
+        }
 
-        # unexpected status code: block requests until the cache entry expires
-        return False, False, None, None
+        # Declarations apply to the origin even when this particular URL is denied.
+        if not cached and (available or can_fetch):
+            metadata["sitemaps"] = declared or [f"{url.origin}/sitemap.xml"]
 
-    def _build_parser(self, contents: str) -> RobotFileParser:
-        parser = RobotFileParser()
-
-        parser.parse(contents.splitlines())
-
-        return parser
+        decision = Decision.ALLOW if can_fetch else Decision.REJECT
+        return FilterResponse(decision=decision, metadata=metadata)
 
 
 class URLExtensionFilter(Filter):

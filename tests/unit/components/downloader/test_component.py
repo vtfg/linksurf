@@ -3,8 +3,10 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from linksurf.common.constants import TEN_MEGABYTES_IN_BYTES
-from linksurf.common.models import URL, HTTPRequest, HTTPRequestMetadata, HTTPResponse, HTTPResponseSummary, MimeType
+from linksurf.common.constants import FIFTY_MEGABYTES_IN_BYTES, TEN_MEGABYTES_IN_BYTES
+from linksurf.common.models import (
+    HTTPRequest, HTTPRequestMetadata, HTTPResponse, HTTPResponseSummary, MimeType, ResourceType, URL,
+)
 from linksurf.common.payload import Payload
 from linksurf.components.base import Decision, LooperComponent
 from linksurf.components.downloader import Downloader
@@ -14,18 +16,63 @@ from linksurf.services.fetcher import ResponseTooLargeError
 from tests.fakes.broker import FakeBroker
 
 
-async def test_content_type_filter_reads_response_header():
-    response = HTTPResponseSummary(200, {"Content-Type": "text/html; charset=utf-8"}, "utf-8", 1, 4, [])
-    payload = Payload(URL("https://example.com/"), response=response, metadata={"content_type": "text/plain"})
+class TestContentTypeFilter:
+    async def test_content_type_filter_reads_response_header(self):
+        response = HTTPResponseSummary(200, {"Content-Type": "text/html; charset=utf-8"}, "utf-8", 1, 4, [])
+        payload = Payload(URL("https://example.com/"), response=response, metadata={"content_type": "text/plain"})
 
-    result = await ContentTypeFilter(allowed=[MimeType.HTML]).execute(payload)
+        result = await ContentTypeFilter(allowed=[MimeType.HTML]).execute(payload)
 
-    assert result.error is None
-    assert result.decision is Decision.ALLOW
-    assert result.metadata == {"content_type": "text/html"}
+        assert result.error is None
+        assert result.decision is Decision.ALLOW
+        assert result.metadata == {"content_type": "text/html"}
 
 
 class TestDownloader:
+    @pytest.mark.parametrize("content_type", [
+        "application/xml", "text/xml", "application/gzip", "application/x-gzip", "application/octet-stream",
+        "text/plain",
+    ])
+    @pytest.mark.parametrize("resource", [ResourceType.PAGE, ResourceType.SITEMAP])
+    async def test_allows_sitemap_content_types(self, content_type, resource):
+        component = Downloader(FakeBroker(), AsyncMock())
+        headers = {"Content-Type": f"{content_type.upper()}; charset=utf-8"}
+        response = HTTPResponseSummary(200, headers, "utf-8", 1, 4, [])
+        payload = Payload(URL("https://example.com/feed"), response=response, resource=resource)
+
+        result = await component.filters[0].execute(payload)
+
+        assert result.decision is Decision.ALLOW
+        assert result.metadata == {"content_type": content_type}
+
+    @pytest.mark.parametrize("resource, content_type, topic", [
+        (ResourceType.PAGE, "text/html", "url.parse.page"),
+        (ResourceType.SITEMAP, "application/xml", "url.parse.sitemap"),
+        (ResourceType.SITEMAP, "text/plain", "url.parse.sitemap"),
+        (ResourceType.PAGE, "text/plain", "url.parse.page"),
+        (ResourceType.PAGE, "text/xml", "url.parse.page"),
+        (ResourceType.PAGE, "application/gzip", "url.parse.page"),
+    ])
+    async def test_routes_download_to_parser_queue(self, settings, services, resource, content_type, topic):
+        broker = FakeBroker()
+        component = Downloader(broker, AsyncMock())
+        payload = Payload(URL("https://example.com/feed"), resource=resource, crawl_id="crawl", priority=4)
+
+        def fetch(request):
+            assert request.max_bytes == (FIFTY_MEGABYTES_IN_BYTES if payload.is_sitemap else TEN_MEGABYTES_IN_BYTES)
+
+            return HTTPResponse(request.url, 200, {"Content-Type": content_type}, b"body", "utf-8", 1, [], request)
+
+        services.database.mock("activate_crawl", True)
+        services.fetcher.mock("http", fetch)
+        services.blob_storage.mock("upload", None)
+
+        with patch.object(LooperComponent, "loop", new_callable=AsyncMock):
+            await component.on_start(settings, services)
+
+        assert await component.download(payload, asyncio.Lock()) is None
+        assert broker.messages == {topic: [(payload, 4)]}
+
     async def test_oversized_download_is_not_retried_or_stored(self, settings, services):
         payload = Payload(URL("https://example.com/"), crawl_id="crawl")
         component = Downloader(FakeBroker(), AsyncMock())
@@ -172,3 +219,29 @@ class TestDownloader:
             "component.finish": 1,
         }
         back_queue.complete.assert_awaited_once_with(payload)
+
+    async def test_sitemap_redirect_preserves_resource(self, settings, services):
+        broker = FakeBroker()
+        downloader = Downloader(broker, AsyncMock())
+        payload = Payload(URL("https://example.com/map"), resource=ResourceType.SITEMAP, crawl_id="crawl")
+
+        def redirect(request):
+            assert request.max_bytes == FIFTY_MEGABYTES_IN_BYTES
+
+            return HTTPResponse(request.url, 301, {"Location": "/new"}, b"", "utf-8", 1, [], request)
+
+        services.database.mock("activate_crawl", True)
+        services.fetcher.mock("http", redirect)
+
+        with patch.object(LooperComponent, "loop", new_callable=AsyncMock):
+            await downloader.on_start(settings, services)
+
+        error = await downloader.download(payload, asyncio.Lock())
+
+        assert error is None
+
+        target, _ = broker.messages["url.process"][0]
+
+        assert target.is_sitemap
+        assert target.url.path == "/new"
+        assert target.content is None

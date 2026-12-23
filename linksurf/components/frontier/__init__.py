@@ -1,7 +1,7 @@
 from uuid import uuid4
 
 from linksurf.broker.base import Broker
-from linksurf.common.models import Country, Crawl
+from linksurf.common.models import Country, Crawl, ResourceType, URL
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
@@ -26,6 +26,7 @@ from linksurf.observability import Outcome, current_observation, metrics
 from linksurf.services import Database, Services
 from linksurf.services.database import URLModel
 from linksurf.utils.hashing import bucketize
+from linksurf.utils.url import deduplicate_urls
 
 
 class Frontier(ConsumerComponent):
@@ -63,6 +64,14 @@ class Frontier(ConsumerComponent):
 
         payload.crawl_id = payload.crawl_id or uuid4().hex
 
+        # classify ordinary links before extension filtering and download scheduling.
+        filename = payload.url.path.rsplit("/", 1)[-1].lower()
+
+        named_sitemap = "sitemap" in filename and filename.endswith((".xml", ".txt", ".txt.gz"))
+
+        if named_sitemap or filename.endswith(".xml.gz"):
+            payload.resource = ResourceType.SITEMAP
+
         proceed, error = await self.rule(payload)
 
         if error is not None:
@@ -84,6 +93,12 @@ class Frontier(ConsumerComponent):
         if error is not None:
             return error
 
+        # robots declarations apply to the origin even when this path is denied
+        sitemaps = payload.metadata.pop("sitemaps", [])
+
+        if sitemaps:
+            await self._publish_sitemaps(payload, sitemaps)
+
         if not proceed:
             return None
 
@@ -101,6 +116,7 @@ class Frontier(ConsumerComponent):
         crawl = Crawl(
             id=payload.crawl_id,
             components=[execution],
+            resource=payload.resource,
             started_at=payload.execution_started_at,
         )
         payload.crawl_started_at = crawl.started_at
@@ -136,3 +152,23 @@ class Frontier(ConsumerComponent):
         )
 
         return None
+
+    async def _publish_sitemaps(self, source: Payload, locations: list[str]) -> None:
+        urls = [
+            url for url in deduplicate_urls(locations)
+            if url.scheme in ("http", "https") and not any(c.isspace() for c in url.address)
+        ]
+
+        if not urls:
+            urls = [URL(f"{source.url.origin}/sitemap.xml")]
+
+        targets = []
+
+        for url in urls:
+            if url.address == source.url.address:
+                source.resource = ResourceType.SITEMAP
+            else:
+                targets.append(Payload(url, resource=ResourceType.SITEMAP))
+
+        if targets:
+            await self.publish(self.TOPIC, targets)

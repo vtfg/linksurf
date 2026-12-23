@@ -189,11 +189,26 @@ class HTTPResponse:
         )
 
 
+class ResourceType(StrEnum):
+    PAGE = "page"
+    SITEMAP = "sitemap"
+
+
 class MimeType(str, Enum):
     TEXT = "text/plain"
     HTML = "text/html"
     PDF = "application/pdf"
+    XML = "application/xml"
+    TEXT_XML = "text/xml"
+    GZIP = "application/gzip"
+    X_GZIP = "application/x-gzip"
+    OCTET_STREAM = "application/octet-stream"
     UNKNOWN = "unknown"
+
+
+SITEMAP_MIME_TYPES = (
+    MimeType.XML, MimeType.TEXT_XML, MimeType.GZIP, MimeType.X_GZIP, MimeType.OCTET_STREAM, MimeType.TEXT,
+)
 
 
 @dataclass
@@ -323,6 +338,7 @@ class Crawl:
     metadata: dict[str, Any] = field(default_factory=dict)
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))  # first component's started_at
     finished_at: datetime | None = None
+    resource: ResourceType = ResourceType.PAGE
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Crawl:
@@ -336,6 +352,7 @@ class Crawl:
             response=HTTPResponseSummary(
                 **{**response, "redirects": [Redirect(**r) for r in response.get("redirects", [])]}
             ) if response else None,
+            resource=ResourceType(data.get("resource", ResourceType.PAGE)),
             content=Content(**data["content"]) if data.get("content") else None,
             redirects=[Redirect(**r) for r in data.get("redirects", [])],
             metadata=data.get("metadata", {}),
