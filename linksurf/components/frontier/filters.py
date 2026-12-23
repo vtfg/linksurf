@@ -165,7 +165,9 @@ class RobotsExclusionFilter(Filter):
         origin = payload.url.origin
         request = HTTPRequest(
             url=f"{origin}/robots.txt", follow_redirects=True,
-            metadata=HTTPRequestMetadata(correlation_id=payload.correlation_id, component="Frontier"),
+            metadata=HTTPRequestMetadata(
+                correlation_id=payload.correlation_id, component="Frontier", resource="robots",
+            ),
         )
 
         try:

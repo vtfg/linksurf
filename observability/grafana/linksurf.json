@@ -269,9 +269,9 @@
       },
       "targets": [
         {
-          "expr": "sum by (outcome) (rate(linksurf_crawl_completions_total{job=\"linksurf\",environment=~\"$environment\"}[5m]))",
+          "expr": "sum by (outcome, resource) (rate(linksurf_crawl_completions_total{job=\"linksurf\",environment=~\"$environment\"}[5m]))",
           "refId": "A",
-          "legendFormat": "{{outcome}}"
+          "legendFormat": "{{resource}} \u00b7 {{outcome}}"
         }
       ],
       "fieldConfig": {
@@ -279,6 +279,21 @@
           "unit": "ops"
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^sitemap /"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [8, 4]
+                }
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byRegexp",
@@ -388,18 +403,14 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(linksurf_crawl_completions_total{job=\"linksurf\",environment=~\"$environment\",outcome=\"succeeded\"}[5m])) / sum(rate(linksurf_crawl_completions_total{job=\"linksurf\",environment=~\"$environment\"}[5m]))",
+          "expr": "sum by (resource) (rate(linksurf_crawl_completions_total{job=\"linksurf\",environment=~\"$environment\",outcome=\"succeeded\"}[5m])) / sum by (resource) (rate(linksurf_crawl_completions_total{job=\"linksurf\",environment=~\"$environment\"}[5m]))",
           "refId": "A",
-          "legendFormat": "Crawl success fraction"
+          "legendFormat": "{{resource}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#73BF69"
-          }
+          "unit": "percentunit"
         },
         "overrides": []
       }
@@ -947,9 +958,9 @@
           },
           "targets": [
             {
-              "expr": "sum by (component) (rate(linksurf_component_executions_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])) / sum by (component) (rate(linksurf_component_executions_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
+              "expr": "sum by (component, resource) (rate(linksurf_component_executions_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])) / sum by (component, resource) (rate(linksurf_component_executions_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
               "refId": "A",
-              "legendFormat": "{{component}}"
+              "legendFormat": "{{component}} / {{resource}}"
             }
           ],
           "fieldConfig": {
@@ -1397,9 +1408,9 @@
           },
           "targets": [
             {
-              "expr": "histogram_quantile(0.95, sum by (le,component) (rate(linksurf_component_executions_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(0.95, sum by (le, component, resource) (rate(linksurf_component_executions_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])))",
               "refId": "A",
-              "legendFormat": "{{component}}"
+              "legendFormat": "{{component}} / {{resource}}"
             }
           ],
           "fieldConfig": {
@@ -1530,7 +1541,7 @@
         {
           "id": 30,
           "title": "Average request duration",
-          "description": "Average request duration, including redirects and failures. Excludes IPinfo.",
+          "description": "Average request duration by component and requested resource, including redirects and failures. Excludes IPinfo.",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -1544,9 +1555,9 @@
           },
           "targets": [
             {
-              "expr": "sum by (component) (rate(linksurf_http_requests_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])) / sum by (component) (rate(linksurf_http_requests_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
+              "expr": "sum by (component, resource) (rate(linksurf_http_requests_duration_seconds_sum{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])) / sum by (component, resource) (rate(linksurf_http_requests_duration_seconds_count{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval]))",
               "refId": "A",
-              "legendFormat": "{{component}}"
+              "legendFormat": "{{component}} / {{resource}}"
             }
           ],
           "fieldConfig": {
@@ -1963,9 +1974,9 @@
           },
           "targets": [
             {
-              "expr": "histogram_quantile(0.95, sum by (le,component) (rate(linksurf_http_requests_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(0.95, sum by (le, component, resource) (rate(linksurf_http_requests_duration_seconds_bucket{job=\"linksurf\",environment=~\"$environment\",component=~\"$component\"}[$__rate_interval])))",
               "refId": "A",
-              "legendFormat": "{{component}}"
+              "legendFormat": "{{component}} / {{resource}}"
             }
           ],
           "fieldConfig": {
@@ -2284,13 +2295,13 @@
           },
           "targets": [
             {
-              "expr": "sum(rate(linksurf_content_size_bytes_sum{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])) / sum(rate(linksurf_content_size_bytes_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
-              "legendFormat": "Average",
+              "expr": "sum by (resource) (rate(linksurf_content_size_bytes_sum{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])) / sum by (resource) (rate(linksurf_content_size_bytes_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
+              "legendFormat": "{{resource}} / Average",
               "refId": "A"
             },
             {
-              "expr": "histogram_quantile(0.95, sum by (le) (rate(linksurf_content_size_bytes_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
-              "legendFormat": "p95",
+              "expr": "histogram_quantile(0.95, sum by (le, resource) (rate(linksurf_content_size_bytes_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
+              "legendFormat": "{{resource}} / p95",
               "refId": "B"
             }
           ],
@@ -2414,7 +2425,7 @@
         },
         {
           "title": "Links extracted per page",
-          "description": "Average and p95 link counts before deduplication and filtering.",
+          "description": "Average and p95 link counts by source resource before deduplication and filtering.",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2428,13 +2439,13 @@
           },
           "targets": [
             {
-              "expr": "sum(rate(linksurf_content_links_sum{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])) / sum(rate(linksurf_content_links_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
-              "legendFormat": "Average",
+              "expr": "sum by (resource) (rate(linksurf_content_links_sum{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])) / sum by (resource) (rate(linksurf_content_links_count{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval]))",
+              "legendFormat": "{{resource}} / Average",
               "refId": "A"
             },
             {
-              "expr": "histogram_quantile(0.95, sum by (le) (rate(linksurf_content_links_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
-              "legendFormat": "p95",
+              "expr": "histogram_quantile(0.95, sum by (le, resource) (rate(linksurf_content_links_bucket{job=\"linksurf\",environment=~\"$environment\"}[$__rate_interval])))",
+              "legendFormat": "{{resource}} / p95",
               "refId": "B"
             }
           ],

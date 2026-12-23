@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from linksurf.common.models import URL
+from linksurf.common.models import ResourceType, URL
 from linksurf.common.payload import Payload
 from linksurf.common.types import Error
 from linksurf.components.base import Decision, Component, RuleResponse, FilterResponse, PrioritizerResponse, \
@@ -35,9 +35,29 @@ class TestBaseComponent:
         assert metrics.registry.get_sample_value(
             "linksurf_component_executions_total", {"component": "Frontier", "outcome": outcome.value},
         ) == 1
-        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "skipped"}) == 0
-        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "errored"}) == 0
+        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "skipped", "resource": "page"}) == 0
+        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {"outcome": "errored", "resource": "page"}) == 0
         component.database.update_crawl.assert_not_awaited()
+
+    @pytest.mark.parametrize("source", [ResourceType.PAGE, ResourceType.SITEMAP])
+    async def test_duration_uses_input_resource_and_completion_uses_final_resource(self, metrics, source):
+        component = Component(FakeBroker())
+        component.NAME = "Parser"
+        component.database = AsyncMock()
+        component.database.update_crawl.return_value = True
+        payload = Payload(URL("https://example.com/map"), crawl_id="crawl", resource=source)
+
+        async def process(payload):
+            payload.resource = ResourceType.SITEMAP
+
+        await component.run(payload, process)
+
+        assert metrics.registry.get_sample_value("linksurf_component_executions_duration_seconds_count", {
+            "component": "Parser", "resource": source.value,
+        }) == 1
+        assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {
+            "outcome": "skipped", "resource": "sitemap",
+        }) == 1
 
     async def test_configured_component_and_executor_outcomes_start_at_zero(self, metrics, settings, services):
         component = Component(FakeBroker())

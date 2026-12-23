@@ -15,7 +15,9 @@ def test_outcome_and_exactly_one_measurement(metrics, outcome):
         operation.set_outcome(outcome)
 
     assert metrics.registry.get_sample_value('linksurf_component_executions_total', {**labels, 'outcome': outcome}) == 1
-    assert metrics.registry.get_sample_value('linksurf_component_executions_duration_seconds_count', labels) == 1
+    assert metrics.registry.get_sample_value('linksurf_component_executions_duration_seconds_count', {
+        **labels, 'resource': 'page',
+    }) == 1
     assert metrics.registry.get_sample_value('linksurf_component_in_flight', labels) == 0
     assert 'linksurf_service_' not in generate_latest(metrics.registry).decode()
 
@@ -93,7 +95,10 @@ def test_storage_writes_keep_failures_and_measure_once(metrics, failure, outcome
 
 def test_crawl_outcomes_and_pipeline_stages_start_at_zero(metrics):
     for outcome in ('skipped', 'redirected', 'errored', 'succeeded'):
-        assert metrics.registry.get_sample_value('linksurf_crawl_completions_total', {'outcome': outcome}) == 0
+        for resource in ('page', 'sitemap'):
+            assert metrics.registry.get_sample_value('linksurf_crawl_completions_total', {
+                'outcome': outcome, 'resource': resource,
+            }) == 0
 
     for stage in ('discovered', 'admitted', 'downloaded', 'parsed', 'stored'):
         assert metrics.registry.get_sample_value('linksurf_pipeline_urls_total', {'stage': stage}) == 0

@@ -53,12 +53,13 @@ class TestDownloader:
         (ResourceType.PAGE, "text/xml", "url.parse.page"),
         (ResourceType.PAGE, "application/gzip", "url.parse.page"),
     ])
-    async def test_routes_download_to_parser_queue(self, settings, services, resource, content_type, topic):
+    async def test_routes_download_to_parser_queue(self, settings, services, metrics, resource, content_type, topic):
         broker = FakeBroker()
         component = Downloader(broker, AsyncMock())
         payload = Payload(URL("https://example.com/feed"), resource=resource, crawl_id="crawl", priority=4)
 
         def fetch(request):
+            assert request.metadata.resource == resource.value
             assert request.max_bytes == (FIFTY_MEGABYTES_IN_BYTES if payload.is_sitemap else TEN_MEGABYTES_IN_BYTES)
 
             return HTTPResponse(request.url, 200, {"Content-Type": content_type}, b"body", "utf-8", 1, [], request)
@@ -72,6 +73,7 @@ class TestDownloader:
 
         assert await component.download(payload, asyncio.Lock()) is None
         assert broker.messages == {topic: [(payload, 4)]}
+        assert metrics.registry.get_sample_value("linksurf_content_size_bytes_sum", {"resource": resource.value}) == 4
 
     async def test_oversized_download_is_not_retried_or_stored(self, settings, services):
         payload = Payload(URL("https://example.com/"), crawl_id="crawl")
@@ -119,7 +121,7 @@ class TestDownloader:
 
         assert (error is None) == (status_code == 200)
         assert metrics.registry.get_sample_value("linksurf_content_types_total", {"mime_type": mime_type}) == 1
-        assert metrics.registry.get_sample_value("linksurf_content_size_bytes_sum") == 4
+        assert metrics.registry.get_sample_value("linksurf_content_size_bytes_sum", {"resource": "page"}) == 4
         downloaded = metrics.registry.get_sample_value("linksurf_pipeline_urls_total", {"stage": "downloaded"})
         assert downloaded == (1 if status_code == 200 else 0)
 

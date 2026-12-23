@@ -163,6 +163,7 @@ class TestRobotsExclusionFilter:
         fetcher = services.fetcher
 
         def http_request(request: HTTPRequest) -> HTTPResponse:
+            assert request.metadata.resource == "robots"
             return HTTPResponse(
                 url=request.url,
                 status_code=200,

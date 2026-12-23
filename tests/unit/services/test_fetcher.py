@@ -47,9 +47,7 @@ async def test_ipinfo_requests_are_excluded_from_http_metrics(metrics, listener,
             with pytest.raises(failure[result]):
                 await client.lookup('192.0.2.1', 'correlation', 'Frontier')
 
-        assert metrics.registry.get_sample_value(
-            'linksurf_http_requests_duration_seconds_count', {'component': 'Frontier'},
-        ) is None
+        assert not any(metric.samples for metric in metrics.http_duration.collect())
         assert metrics.registry.get_sample_value('linksurf_download_bytes_total', {'component': 'Frontier'}) is None
 
         samples = [sample for metric in metrics.http_requests.collect() for sample in metric.samples]
@@ -81,7 +79,8 @@ async def test_http_metrics_keep_exact_response_status(metrics, status_code):
         await fetcher.on_stop()
 
 
-async def test_http_metrics_measure_one_fetch_including_redirects(metrics):
+@pytest.mark.parametrize("resource", ["page", "sitemap"])
+async def test_http_metrics_measure_one_fetch_including_redirects(metrics, resource):
     fetcher = HTTPXFetcher()
 
     def respond(request):
@@ -95,7 +94,7 @@ async def test_http_metrics_measure_one_fetch_including_redirects(metrics):
     try:
         with obs.observe('Downloader'):
             request = HTTPRequest('https://example.com/start', follow_redirects=True,
-                                  metadata=HTTPRequestMetadata('correlation', 'Downloader'))
+                                  metadata=HTTPRequestMetadata('correlation', 'Downloader', resource=resource))
             await fetcher.http(request)
 
         assert metrics.registry.get_sample_value('linksurf_http_requests_total', {
@@ -104,7 +103,9 @@ async def test_http_metrics_measure_one_fetch_including_redirects(metrics):
         assert metrics.registry.get_sample_value('linksurf_http_requests_total', {
             'component': 'Downloader', 'status_class': '3xx', 'error_category': 'none', 'status_code': '302',
         }) is None
-        assert metrics.registry.get_sample_value('linksurf_http_requests_duration_seconds_count', {'component': 'Downloader'}) == 1
+        assert metrics.registry.get_sample_value('linksurf_http_requests_duration_seconds_count', {
+            'component': 'Downloader', 'resource': resource,
+        }) == 1
 
         assert metrics.registry.get_sample_value('linksurf_download_bytes_total', {'component': 'Downloader'}) == 5
     finally:
@@ -126,7 +127,7 @@ async def test_http_failures_are_measured_and_keep_exception_translation(metrics
     fetcher = HTTPXFetcher()
     fetcher._client = httpx.AsyncClient(transport=httpx.MockTransport(respond), max_redirects=1)
     request = HTTPRequest('https://example.com/start', follow_redirects=True,
-                          metadata=HTTPRequestMetadata('correlation', 'Frontier'))
+                          metadata=HTTPRequestMetadata('correlation', 'Frontier', resource='robots'))
     expected = {'timeout': ReadTimeoutError, 'cancelled': asyncio.CancelledError, 'redirect_limit': MaxRedirectsError}
 
     try:
@@ -137,7 +138,9 @@ async def test_http_failures_are_measured_and_keep_exception_translation(metrics
         labels = {'component': 'Frontier', 'status_class': 'none', 'status_code': 'none',
                   'error_category': categories[failure]}
         assert metrics.registry.get_sample_value('linksurf_http_requests_total', labels) == 1
-        assert metrics.registry.get_sample_value('linksurf_http_requests_duration_seconds_count', {'component': 'Frontier'}) == 1
+        assert metrics.registry.get_sample_value('linksurf_http_requests_duration_seconds_count', {
+            'component': 'Frontier', 'resource': 'robots',
+        }) == 1
         assert metrics.registry.get_sample_value('linksurf_download_bytes_total', {'component': 'Frontier'}) is None
     finally:
         await fetcher.on_stop()
@@ -190,7 +193,7 @@ async def test_http_classifies_translated_errors_and_preserves_the_cause(
             'source': 'http', 'category': category,
         }) == 1
         assert metrics.registry.get_sample_value('linksurf_http_requests_duration_seconds_count', {
-            'component': 'Downloader',
+            'component': 'Downloader', 'resource': 'page',
         }) == 1
         assert listener.calls == {'request': 1}
     finally:

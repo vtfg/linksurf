@@ -447,7 +447,7 @@ class Component:
         started_at = datetime.now(timezone.utc)
         start_time = time.perf_counter()
 
-        with observe(self.NAME) as observation:
+        with observe(self.NAME, payload.resource) as observation:
             payload.execution_started_at = started_at
             common = {
                 "correlation_id": payload.correlation_id,
@@ -589,7 +589,7 @@ class Component:
             Logger().exception("component.error", component=self.NAME, message="Failed to save crawl execution.")
 
         if status != CrawlStatus.IN_PROGRESS and completed:
-            metrics.crawl_completions.labels(status.value).inc()
+            metrics.crawl_completions.labels(status.value, payload.resource.value).inc()
 
             if payload.crawl_started_at is not None:
                 duration = (execution.finished_at - payload.crawl_started_at).total_seconds()

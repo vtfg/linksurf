@@ -17,7 +17,7 @@ from prometheus_client import (
     ProcessCollector,
 )
 
-from linksurf.common.models import FilterExecution
+from linksurf.common.models import FilterExecution, ResourceType
 
 DURATION_BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60)
 QUEUE_BUCKETS = (0.1, 1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600)
@@ -49,7 +49,7 @@ class Metrics:
         self.component_duration = Histogram(
             "linksurf_component_executions_duration_seconds",
             "Component attempt duration",
-            ("component",),
+            ("component", "resource"),
             buckets=DURATION_BUCKETS,
             registry=self.registry,
         )
@@ -78,7 +78,7 @@ class Metrics:
         self.http_duration = Histogram(
             "linksurf_http_requests_duration_seconds",
             "Outbound request duration",
-            ("component",),
+            ("component", "resource"),
             buckets=DURATION_BUCKETS,
             registry=self.registry,
         )
@@ -93,12 +93,13 @@ class Metrics:
         self.crawl_completions = Counter(
             "linksurf_crawl_completions_total",
             "Terminal crawls",
-            ("outcome",),
+            ("outcome", "resource"),
             registry=self.registry,
         )
 
         for outcome in ("skipped", "redirected", "errored", "succeeded"):
-            self.crawl_completions.labels(outcome)
+            for resource in ResourceType:
+                self.crawl_completions.labels(outcome, resource.value)
 
         self.crawl_duration = Histogram(
             "linksurf_crawl_duration_seconds",
@@ -142,7 +143,8 @@ class Metrics:
 
         self.content_size = Histogram(
             "linksurf_content_size_bytes",
-            "Downloaded page response body size",
+            "Downloaded response body size",
+            ("resource",),
             buckets=(1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864),
             registry=self.registry,
         )
@@ -163,7 +165,8 @@ class Metrics:
 
         self.content_links = Histogram(
             "linksurf_content_links",
-            "Links extracted per page before deduplication",
+            "Links extracted per resource before deduplication",
+            ("resource",),
             buckets=(0, 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 50000),
             registry=self.registry,
         )
@@ -255,7 +258,7 @@ def current_observation() -> Observation | None:
 
 
 @contextmanager
-def observe(component: str) -> Iterator[Observation]:
+def observe(component: str, resource: ResourceType = ResourceType.PAGE) -> Iterator[Observation]:
     observation = Observation()
     token = _observation.set(observation)
     gauge = metrics.component_in_flight.labels(component)
@@ -274,7 +277,7 @@ def observe(component: str) -> Iterator[Observation]:
         raise
     finally:
         metrics.component_executions.labels(component, observation.outcome.value).inc()
-        metrics.component_duration.labels(component).observe(time.perf_counter() - started)
+        metrics.component_duration.labels(component, resource.value).observe(time.perf_counter() - started)
         metrics.last_completed.labels(component).set(time.time())
         gauge.dec()
         _observation.reset(token)

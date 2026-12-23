@@ -142,11 +142,13 @@ class Parser(ConsumerComponent):
         return proceed, error
 
     async def _publish_links(self, payload: Payload, links: list[Link]):
-        metrics.content_links.observe(len(links))
+        metrics.content_links.labels(ResourceType.PAGE.value).observe(len(links))
 
         await self._publish_urls(payload, (link.target for link in links), ResourceType.PAGE)
 
     async def _publish_sitemap(self, payload: Payload, sitemap: Sitemap):
+        metrics.content_links.labels(ResourceType.SITEMAP.value).observe(len(sitemap.locations))
+
         resource = ResourceType.SITEMAP if sitemap.is_index else ResourceType.PAGE
 
         await self._publish_urls(payload, sitemap.locations, resource)

@@ -195,7 +195,7 @@ class HTTPXFetcher(Fetcher):
             timer = nullcontext()
 
             if request.metadata.observe:
-                timer = metrics.http_duration.labels(component).time()
+                timer = metrics.http_duration.labels(component, request.metadata.resource).time()
 
             with timer:
                 async with self._client.stream(

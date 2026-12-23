@@ -87,6 +87,7 @@ class HTTPRequestMetadata:
     correlation_id: str
     component: str
     observe: bool = True
+    resource: str = "page"
 
 
 @dataclass()

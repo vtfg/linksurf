@@ -41,8 +41,8 @@ class TestParser:
         assert payload.metadata['language'] == code
         assert metrics.registry.get_sample_value('linksurf_pipeline_urls_total', {'stage': 'parsed'}) == 1
         assert metrics.registry.get_sample_value('linksurf_content_languages_total', {'language': expected}) == 1
-        assert metrics.registry.get_sample_value('linksurf_content_links_count') == 1
-        assert metrics.registry.get_sample_value('linksurf_content_links_sum') == 2
+        assert metrics.registry.get_sample_value('linksurf_content_links_count', {'resource': 'page'}) == 1
+        assert metrics.registry.get_sample_value('linksurf_content_links_sum', {'resource': 'page'}) == 2
         assert len(broker.messages['url.process']) == 1
         assert payload.published is (language == 'pt')
 
@@ -74,7 +74,7 @@ class TestParser:
         ("urlset", "url", ResourceType.PAGE),
     ])
     @pytest.mark.parametrize("source", [ResourceType.PAGE, ResourceType.SITEMAP])
-    async def test_sitemap_publishes_cross_domain_targets(self, settings, services, root, entry, resource, source):
+    async def test_sitemap_publishes_cross_domain_targets(self, settings, services, metrics, root, entry, resource, source):
         broker = FakeBroker()
         parser = Parser(broker)
         payload = Payload(URL("https://example.com/map"), resource=source,
@@ -94,6 +94,8 @@ class TestParser:
 
         assert await parser.parse(payload) is None
 
+        assert metrics.registry.get_sample_value("linksurf_content_links_count", {"resource": "sitemap"}) == 1
+        assert metrics.registry.get_sample_value("linksurf_content_links_sum", {"resource": "sitemap"}) == 3
         assert payload.resource is ResourceType.SITEMAP
         assert payload.published
         assert "language" not in payload.metadata

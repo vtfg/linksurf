@@ -85,7 +85,9 @@ class Downloader(LooperComponent):
             request = HTTPRequest(
                 url=payload.url.address, follow_redirects=False,
                 max_bytes=FIFTY_MEGABYTES_IN_BYTES if payload.is_sitemap else TEN_MEGABYTES_IN_BYTES,
-                metadata=HTTPRequestMetadata(correlation_id=payload.correlation_id, component="Downloader")
+                metadata=HTTPRequestMetadata(
+                    correlation_id=payload.correlation_id, component=self.NAME, resource=payload.resource.value,
+                ),
             )
 
             response: HTTPResponse | None = None
@@ -111,7 +113,7 @@ class Downloader(LooperComponent):
 
         payload.response = response.to_summary()
 
-        metrics.content_size.observe(len(response.body))
+        metrics.content_size.labels(payload.resource.value).observe(len(response.body))
 
         content_type = content_type_from_header(payload.response.content_type)
 
