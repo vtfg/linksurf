@@ -171,8 +171,8 @@ class RobotsExclusionFilter(Filter):
         )
 
         try:
-            # Bound the entire redirect chain to less than the Redis lock lease.
-            response = await asyncio.wait_for(self.fetcher.http(request), timeout=request.timeout)
+            # The fetcher bounds the entire redirect chain to less than the Redis lock lease.
+            response = await self.fetcher.http(request)
         except MaxRedirectsError:
             record = RobotsRecord(status_code=REDIRECT_LOOP_STATUS_CODE, content_type=None, text="")
         except Exception as e:

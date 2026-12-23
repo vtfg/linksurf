@@ -200,6 +200,48 @@ async def test_http_classifies_translated_errors_and_preserves_the_cause(
         await fetcher.on_stop()
 
 
+async def test_download_deadline_covers_streaming_and_records_a_timeout(metrics):
+    class SlowBody(httpx.AsyncByteStream):
+        def __init__(self):
+            self.closed = False
+            self.started = False
+
+        async def __aiter__(self):
+            self.started = True
+            yield b"first chunk"
+            await asyncio.Future()
+
+        async def aclose(self):
+            self.closed = True
+
+    stream = SlowBody()
+    fetcher = HTTPXFetcher()
+    fetcher._client = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, stream=stream),
+    ))
+    request = HTTPRequest(
+        "https://example.com/",
+        timeout=0.02,
+        max_bytes=1024,
+        metadata=HTTPRequestMetadata("correlation", "Downloader"),
+    )
+
+    try:
+        with pytest.raises(TimeoutError, match="exceeded its 0.02-second deadline"):
+            await asyncio.wait_for(fetcher.http(request), timeout=1)
+
+        assert stream.started
+        assert stream.closed
+        assert metrics.registry.get_sample_value("linksurf_http_requests_total", {
+            "component": "Downloader",
+            "status_class": "none",
+            "status_code": "none",
+            "error_category": "timeout",
+        }) == 1
+    finally:
+        await fetcher.on_stop()
+
+
 @pytest.mark.parametrize("limit", [3, 4])
 async def test_fetch_bounds_streams_without_content_length(limit):
     fetcher = HTTPXFetcher()

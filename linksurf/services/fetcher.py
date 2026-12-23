@@ -190,6 +190,7 @@ class HTTPXFetcher(Fetcher):
         status_class = "none"
         status_code = "none"
         error_category = "other"
+        deadline = asyncio.timeout(request.timeout)
 
         try:
             timer = nullcontext()
@@ -198,13 +199,16 @@ class HTTPXFetcher(Fetcher):
                 timer = metrics.http_duration.labels(component, request.metadata.resource).time()
 
             with timer:
-                async with self._client.stream(
+                async with (
+                    deadline,
+                    self._client.stream(
                         method=request.method,
                         url=request.url,
                         headers=headers,
                         timeout=request.timeout,
                         follow_redirects=request.follow_redirects,
-                ) as response:
+                    ) as response,
+                ):
                     if request.max_bytes is None:
                         body = await response.aread()
                     else:
@@ -266,6 +270,9 @@ class HTTPXFetcher(Fetcher):
                 case httpxTimeoutException():
                     error = "Request timed out."
                     exception = TimeoutError(str(e))
+                case TimeoutError() if deadline.expired():
+                    error = f"Request exceeded its {request.timeout:g}-second deadline."
+                    exception = TimeoutError(error)
                 case _:
                     error = "Uncaught error."
                     exception = e
