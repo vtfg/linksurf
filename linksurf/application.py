@@ -6,6 +6,8 @@ import signal
 from asyncio import AbstractEventLoop
 from collections.abc import Iterable
 from dataclasses import asdict
+from itertools import batched
+from time import monotonic
 from typing import Self
 
 import httpx
@@ -13,7 +15,7 @@ import httpx
 from linksurf.backqueue import BackQueue
 from linksurf.broker.base import Broker
 from linksurf.common.constants import SHUTDOWN_DRAIN_TIMEOUT_SECONDS, HEARTBEAT_INTERVAL_SECONDS
-from linksurf.common.models import URL
+from linksurf.common.models import URL, WorkerStatus
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.components.base import Component
@@ -28,8 +30,13 @@ from linksurf.extensions.base import Extension
 from linksurf.extensions.metrics import MetricsExtension
 from linksurf.logger import Logger
 from linksurf.services import Services
-from linksurf.services.lock import LockAcquisitionError
+from linksurf.services.lock import LockAcquisitionError, LockOwnershipError
 from linksurf.worker import Worker
+
+SEED_LOCK_TTL_SECONDS = 5 * 60
+SEED_LOCK_RENEW_INTERVAL_SECONDS = 60
+SEED_PUBLISH_TIMEOUT_SECONDS = 30
+SEED_SEEN_BATCH_SIZE = 500
 
 
 class Seed:
@@ -216,11 +223,11 @@ class Linksurf:
 
             return
 
-        await self.seed(seed.urls)
-
-        Logger().info("broker.loop")
-
         try:
+            await self.seed(seed.urls)
+
+            Logger().info("broker.loop")
+
             await self.broker.loop()
         except Exception:
             Logger().exception("application.crash")
@@ -306,18 +313,47 @@ class Linksurf:
         lock = self.services.lock
 
         try:
-            async with lock.acquire("seed", ttl_seconds=5 * 60, blocking_timeout_seconds=5):
+            async with lock.acquire("seed", ttl_seconds=SEED_LOCK_TTL_SECONDS, blocking_timeout_seconds=5) as lease:
                 Logger().info("application.seed", message="Seeding using the broker.", count=len(urls))
 
-                for url in urls:
-                    payload = Payload(url)
+                renewed_at = monotonic()
+                unique_urls = {url.address: url for url in urls}
+
+                for batch in batched(unique_urls.values(), SEED_SEEN_BATCH_SIZE):
+                    now = monotonic()
+                    elapsed = now - renewed_at
+
+                    if elapsed >= SEED_LOCK_RENEW_INTERVAL_SECONDS:
+                        await lease.extend(elapsed)
+
+                        renewed_at = now
+
+                    if self.worker.status == WorkerStatus.DRAINING:
+                        break
+
+                    seen = await self.services.cache.are_urls_seen(list(batch))
+
+                    unseen = tuple(
+                        Payload(url) for url, already_seen in zip(batch, seen, strict=True) if not already_seen
+                    )
+
+                    if not unseen:
+                        continue
 
                     try:
-                        await self.broker.seed(self.frontier.TOPIC, payload)
-                    except:
-                        Logger().exception("application.error", error="Unable to seed URL.", url=url.address)
+                        async with asyncio.timeout(SEED_PUBLISH_TIMEOUT_SECONDS):
+                            await self.broker.seed(self.frontier.TOPIC, *unseen)
+                    except TimeoutError:
+                        Logger().warning("application.seed", message="Seed publish timed out.", count=len(unseen))
+
+                        break
+                    except Exception:
+                        Logger().exception("application.error", error="Unable to publish seed batch.",
+                                           count=len(unseen))
         except LockAcquisitionError:
             Logger().info("application.seed", message="Another worker is already seeding.")
+        except LockOwnershipError:
+            Logger().warning("application.seed", message="Seed lock ownership was lost. Seeding stopped.")
 
     async def heartbeat(self) -> None:
         """
