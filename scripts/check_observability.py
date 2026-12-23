@@ -157,7 +157,7 @@ async def verify_persistence(database, original):
     await queue.on_start(SimpleNamespace(database=database, cache=cache))
 
     queue.set_buckets([bucketize(model.domain)])
-    assert await queue._enqueue_new_domain()
+    assert await queue._enqueue_new_domains()
     restored, _ = await queue.next()
     assert restored.to_dict() == pending.to_dict()
 

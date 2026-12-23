@@ -5,11 +5,23 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pymongo.errors import DuplicateKeyError
 
-from linksurf.common.models import Crawl
+from linksurf.common.models import ComponentExecution, Crawl
 from linksurf.services.database import MongoDatabase, URLModel
 
 
 class TestMongoDatabase:
+    async def test_update_crawl_uses_url_hash_and_guards_crawl_id(self):
+        database = MongoDatabase("mongodb://unused")
+        database._database = MagicMock()
+        collection = database._database.__getitem__.return_value
+        collection.find_one_and_update = AsyncMock(return_value=None)
+        execution = ComponentExecution(component="Downloader", rules=[], deduplicator=None, filters=[])
+
+        assert await database.update_crawl("missing-crawl", execution, {}, url_hash="url-hash") is False
+
+        query, _ = collection.find_one_and_update.await_args.args
+        assert query == {"hash": "url-hash", "crawls.id": "missing-crawl"}
+
     @pytest.mark.parametrize('result', ['inserted', 'duplicate', 'failed'])
     async def test_admission_metrics_distinguish_handled_duplicates_from_failures(self, metrics, result):
         database = MongoDatabase('mongodb://unused')

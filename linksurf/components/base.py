@@ -532,7 +532,7 @@ class Component:
                 try:
                     # Admission already saved a complete schedulable envelope. Finalize the
                     # latest execution without changing pending/active/terminal crawl state.
-                    await self.database.update_crawl(payload.crawl_id, execution, {})
+                    await self.database.update_crawl(payload.crawl_id, execution, {}, url_hash=payload.url.hash)
                 except Exception:
                     Logger().exception("component.persistence_error", component=self.NAME)
             return
@@ -584,7 +584,9 @@ class Component:
         completed = False
 
         try:
-            completed = await self.database.update_crawl(payload.crawl_id, execution, fields)
+            completed = await self.database.update_crawl(
+                payload.crawl_id, execution, fields, url_hash=payload.url.hash,
+            )
         except Exception:
             Logger().exception("component.error", component=self.NAME, message="Failed to save crawl execution.")
 

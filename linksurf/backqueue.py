@@ -22,7 +22,8 @@ from linksurf.utils.hashing import bucketize
 
 DEFAULT_DOMAIN_DELAY = 1.0  # seconds
 LOCK_DURATION_SECONDS = ONE_DAY_IN_SECONDS
-MAX_ACTIVE_DOMAINS = 100  # 5x the Downloader's concurrency to prevent idle workers
+MAX_ACTIVE_DOMAINS = 500  # 5x the Downloader's concurrency to prevent idle workers
+DOMAIN_REFILL_BATCH_SIZE = 16
 MAX_URLS_PER_DOMAIN = 5
 
 LOCK_TRIGGERING_STATUS_CODES = {403, 429, 500, 502, 503}
@@ -192,11 +193,6 @@ class BackQueue:
         """
 
         while True:
-            # outside the lock below because _enqueue_new_domain already takes
-            while len(self.queues) < MAX_ACTIVE_DOMAINS:
-                if not await self._enqueue_new_domain():
-                    break
-
             # scanning and consuming must be atomic to prevent TOCTOU window errors
             # ^ mostly KeyError from trying to read from release_time a few milliseconds after the domain has been cleaned up
             async with self.lock:
@@ -219,10 +215,8 @@ class BackQueue:
 
                         return payload, lock
 
-                # temporary log used to check how many and how much time the workers stay idle
-                # if higher than expected the MAX_ACTIVE_DOMAINS could be increased or new seeds from different domains added
-                # Logger().debug("back_queue.debug", message="No available domains.")
-            await sleep(1)
+            if not await self._enqueue_new_domains():
+                await sleep(1)
 
     async def report(self, payload: Payload, response: HTTPResponse | None, exception: Exception | None = None) -> None:
         """
@@ -332,7 +326,7 @@ class BackQueue:
 
     async def _cleanup_domain(self, domain: str) -> None:
         """
-        Deletes all domain related elements (queue, release time and lock) from in-memory properties and replaces with a new one.
+        Removes the domain's local state after its final request.
         """
 
         lock = self.locks.get(domain)
@@ -350,18 +344,18 @@ class BackQueue:
 
         Logger().debug("back_queue.debug", message=f"Removed domain {domain}.")
 
-        await self._enqueue_new_domain()
-
-    async def _enqueue_new_domain(self) -> bool:
+    async def _enqueue_new_domains(self) -> bool:
         """
-        Returns `True` if a new domain was successfully enqueued.
+        Refill a bounded batch of the highest-priority pending domains.
         """
 
         if self._draining:
             return False
 
         async with self.lock:
-            if len(self.queues) >= MAX_ACTIVE_DOMAINS:
+            slots = min(DOMAIN_REFILL_BATCH_SIZE, MAX_ACTIVE_DOMAINS - len(self.queues))
+
+            if self._draining or slots <= 0:
                 return False
 
             current_domains = list(self.queues.keys())
@@ -378,29 +372,26 @@ class BackQueue:
             if not fetchable_buckets:
                 return False
 
-            new_domains = await self.database.get_distinct_domains(current_domains + excluded_domains,
-                                                                   fetchable_buckets,
-                                                                   limit=1)
+            batches = await self.database.get_pending_domain_batches(
+                current_domains + excluded_domains,
+                fetchable_buckets,
+                domain_limit=slots,
+                urls_per_domain=MAX_URLS_PER_DOMAIN,
+            )
 
-            # Logger().debug("back_queue.debug", new=new_domains, excluded=excluded_domains, current=current_domains)
-            if not new_domains:
-                return False
+            admitted = False
 
-            domain = new_domains[0]
+            for domain, payloads in batches:
+                bucket = bucketize(domain)
 
-            urls = await self.database.get_domain_urls(domain, limit=MAX_URLS_PER_DOMAIN)
+                for payload in payloads:
+                    if self._draining or bucket not in self.buckets or bucket in self._draining_buckets:
+                        break
 
-            if not urls:
-                return False
+                    await self.put(payload)
+                    admitted = True
 
-            for url in urls:
-                payload = Payload.from_dict(url.pending)
-
-                await self.put(payload)
-
-            Logger().debug("back_queue.debug", message=f"Enqueueing {domain} with {len(urls)} URLs.")
-
-            return True
+            return admitted
 
     def update_metrics(self) -> None:
         metrics.queue_depth.set(sum(queue.qsize() for queue in self.queues.values()))

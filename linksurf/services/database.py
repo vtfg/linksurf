@@ -110,7 +110,9 @@ class Database(Service):
 
         raise NotImplementedError()
 
-    async def update_crawl(self, crawl_id: str, execution: ComponentExecution, fields: dict[str, Any]) -> bool:
+    async def update_crawl(
+            self, crawl_id: str, execution: ComponentExecution, fields: dict[str, Any], *, url_hash: str,
+    ) -> bool:
         """
         Records a component `execution` entry into the crawl identified by `crawl_id`, overwriting any existing
         entry for the same component (only happens on retries).
@@ -140,6 +142,20 @@ class Database(Service):
     async def get_domain_urls(self, domain: str, limit: int) -> list[URLModel]:
         """
         Gets a list of N (`limit`) pending URLs for a domain after ordering by priority.
+        """
+
+        raise NotImplementedError()
+
+    async def get_pending_domain_batches(
+            self,
+            excluded: list[str],
+            buckets: list[int],
+            *,
+            domain_limit: int,
+            urls_per_domain: int,
+    ) -> list[tuple[str, list[Payload]]]:
+        """
+        Rank pending domains by average priority and fetch their highest-priority URLs.
         """
 
         raise NotImplementedError()
@@ -238,6 +254,16 @@ class MongoDatabase(Database):
         await database["urls"].create_index([("bucket", 1), ("domain", 1), ("priority", -1)])
         await database["urls"].create_index(
             "pending.crawl_started_at",
+            partialFilterExpression={"pending": {"$type": "object"}},
+        )
+        await database["urls"].create_index(
+            [("bucket", 1), ("domain", 1), ("priority", -1)],
+            name="pending_bucket_domain_priority",
+            partialFilterExpression={"pending": {"$type": "object"}},
+        )
+        await database["urls"].create_index(
+            [("domain", 1), ("priority", -1)],
+            name="pending_domain_priority",
             partialFilterExpression={"pending": {"$type": "object"}},
         )
 
@@ -348,7 +374,9 @@ class MongoDatabase(Database):
 
         return result.matched_count > 0
 
-    async def update_crawl(self, crawl_id: str, execution: ComponentExecution, fields: dict[str, Any]) -> bool:
+    async def update_crawl(
+            self, crawl_id: str, execution: ComponentExecution, fields: dict[str, Any], *, url_hash: str,
+    ) -> bool:
         if self._database is None:
             raise RuntimeError("Service not started.")
 
@@ -438,7 +466,7 @@ class MongoDatabase(Database):
 
         with observe_write(type(self).__name__, "update_crawl"):
             previous = await self._database["urls"].find_one_and_update(
-                {"crawls.id": crawl_id},
+                {"hash": url_hash, "crawls.id": crawl_id},
                 update_pipeline,
                 return_document=False,
             )
@@ -466,21 +494,65 @@ class MongoDatabase(Database):
             upsert=True,
         )
 
+    @staticmethod
+    def _rank_pending_domains(excluded: list[str], buckets: list[int], limit: int) -> list[dict[str, Any]]:
+        return [
+            {
+                "$match": {
+                    "domain": {"$nin": excluded},
+                    "bucket": {"$in": buckets},
+                    "pending": {"$type": "object"},
+                },
+            },
+            {"$group": {"_id": "$domain", "avgPriority": {"$avg": "$priority"}}},
+            {"$sort": {"avgPriority": -1, "_id": 1}},
+            {"$limit": limit},
+        ]
+
     async def get_distinct_domains(self, excluded: list[str], buckets: list[int], limit: int) -> list[str]:
         if self._client is None:
             raise RuntimeError("Service not started.")
 
-        pipeline = [
-            {"$match": {"domain": {"$nin": excluded}, "bucket": {"$in": buckets}, "pending": {"$type": "object"}}},
-            {"$group": {"_id": "$domain", "avgPriority": {"$avg": "$priority"}}},
-            {"$sort": {"avgPriority": -1}},
-            {"$limit": limit},
-        ]
-
-        cursor = await self._database["urls"].aggregate(pipeline)
+        cursor = await self._database["urls"].aggregate(self._rank_pending_domains(excluded, buckets, limit))
         documents = await cursor.to_list(length=limit)
 
         return [document["_id"] for document in documents]
+
+    async def get_pending_domain_batches(
+            self,
+            excluded: list[str],
+            buckets: list[int],
+            *,
+            domain_limit: int,
+            urls_per_domain: int,
+    ) -> list[tuple[str, list[Payload]]]:
+        if self._client is None:
+            raise RuntimeError("Service not started.")
+
+        pipeline = self._rank_pending_domains(excluded, buckets, domain_limit)
+
+        pipeline.append({
+            "$lookup": {
+                "from": "urls",
+                "localField": "_id",
+                "foreignField": "domain",
+                "pipeline": [
+                    {"$match": {"pending": {"$type": "object"}}},
+                    {"$sort": {"priority": -1}},
+                    {"$limit": urls_per_domain},
+                    {"$project": {"_id": 0, "pending": 1}},
+                ],
+                "as": "urls",
+            },
+        })
+
+        cursor = await self._database["urls"].aggregate(pipeline)
+        documents = await cursor.to_list(length=domain_limit)
+
+        return [
+            (document["_id"], [Payload.from_dict(url["pending"]) for url in document["urls"]])
+            for document in documents
+        ]
 
     async def get_domain_urls(self, domain: str, limit: int) -> list[URLModel]:
         if self._client is None:

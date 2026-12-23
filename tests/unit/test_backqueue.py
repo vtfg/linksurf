@@ -19,6 +19,57 @@ from tests.fakes.broker import FakeBroker
 
 
 class TestBackQueue:
+    async def test_next_dispatches_ready_work_before_refilling_domains(self, services):
+        queue = BackQueue()
+        await queue.on_start(services)
+        services.cache.mock("get_domain_release_time", None)
+        refill = AsyncMock(return_value=False)
+        payload = Payload(URL("https://example.com/ready"))
+
+        async with queue.lock:
+            await queue.put(payload)
+
+        with patch.object(queue, "_enqueue_new_domains", refill):
+            selected, _ = await queue.next()
+
+        assert selected is payload
+        refill.assert_not_awaited()
+
+    async def test_refills_multiple_ranked_domains_up_to_available_capacity(self, services, monkeypatch):
+        queue = BackQueue()
+
+        await queue.on_start(services)
+
+        monkeypatch.setattr("linksurf.backqueue.MAX_ACTIVE_DOMAINS", 3)
+        services.cache.mock("get_domain_release_time", None)
+        services.database.mock("get_excluded_domains", ["blocked.example"])
+
+        existing = Payload(URL("https://existing.example/"))
+        high = Payload(URL("https://high.example/"))
+        low = Payload(URL("https://low.example/"))
+        buckets = sorted({bucketize(payload.url.domain) for payload in (existing, high, low)})
+
+        queue.set_buckets(buckets)
+
+        refill = AsyncMock(return_value=[(high.url.domain, [high]), (low.url.domain, [low])])
+
+        services.database.mock("get_pending_domain_batches", refill)
+
+        async with queue.lock:
+            await queue.put(existing)
+
+        assert await queue._enqueue_new_domains()
+        assert not await queue._enqueue_new_domains()
+
+        refill.assert_awaited_once_with(
+            [existing.url.domain, "blocked.example"],
+            buckets,
+            domain_limit=2,
+            urls_per_domain=5,
+        )
+
+        assert list(queue.queues) == [existing.url.domain, high.url.domain, low.url.domain]
+
     @pytest.mark.parametrize("status_code, header, expected_delay", [
         (429, " 120\t", 120),
         (503, "Tue, 01 Jan 2030 00:05:00 GMT", 300),
@@ -123,8 +174,12 @@ class TestBackQueue:
         services.database.mock("activate_crawl", True)
         services.database.mock("unlock_domain", None)
         services.database.mock("get_excluded_domains", [])
-        services.database.mock("get_distinct_domains", lambda excluded, buckets, limit: [] if excluded else ["example.com"])
-        services.database.mock("get_domain_urls", lambda domain, limit: admitted[-1:])
+        services.database.mock(
+            "get_pending_domain_batches",
+            lambda excluded, buckets, **kwargs: [] if excluded else [
+                ("example.com", [Payload.from_dict(admitted[-1].pending)]),
+            ],
+        )
         services.blob_storage.mock("upload", lambda body, key, **kwargs: blobs.update({key: body}))
         services.blob_storage.mock("download", blobs.get)
         services.fetcher.mock("http", fetch)
