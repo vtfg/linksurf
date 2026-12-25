@@ -78,10 +78,17 @@ class URLLimitsRule(Rule):
 
 class BlockedDomainsRule(Rule):
     def __init__(self, blocked: list[str]):
-        self.blocked = set(blocked)
+        self.blocked = {domain.lower().removesuffix(".") for domain in blocked}
 
     async def execute(self, payload: Payload) -> RuleResponse:
-        if payload.url.domain in self.blocked:
+        domain = payload.url.domain
+
+        if domain is None:
+            return RuleResponse(decision=Decision.ALLOW)
+
+        domain = domain.removesuffix(".")
+
+        if domain in self.blocked or any(domain.endswith(f".{blocked}") for blocked in self.blocked):
             return RuleResponse(decision=Decision.REJECT)
 
         return RuleResponse(decision=Decision.ALLOW)

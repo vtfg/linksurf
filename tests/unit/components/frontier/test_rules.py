@@ -1,3 +1,5 @@
+import pytest
+
 from linksurf.common.models import URL
 from linksurf.common.payload import Payload
 from linksurf.components.base import Decision
@@ -164,30 +166,23 @@ class TestBlockedDomainsRule:
 
         assert rule.blocked == {"example.com", "blocked.test"}
 
-    async def test_blocks_correctly(self):
-        payload1 = Payload(url=URL("https://example.com/"))
-        payload2 = Payload(url=URL("https://example.com:8443/path"))
-        payload3 = Payload(url=URL("https://www.example.com/"))
-        payload4 = Payload(url=URL("https://allowed.test/"))
+    @pytest.mark.parametrize("blocked, address, expected", [
+        ("google.com", "https://google.com:8443/path", Decision.REJECT),
+        ("google.com", "https://deep.maps.google.com/", Decision.REJECT),
+        ("google.com", "https://notgoogle.com/", Decision.ALLOW),
+        ("google.com", "https://google.com.example.org/", Decision.ALLOW),
+        ("google.com", "/relative/path", Decision.ALLOW),
+        ("wikipedia.org", "https://pt.wikipedia.org/", Decision.REJECT),
+        ("pt.wikipedia.org", "https://pt.wikipedia.org/wiki/Test", Decision.REJECT),
+        ("pt.wikipedia.org", "https://mobile.pt.wikipedia.org/", Decision.REJECT),
+        ("pt.wikipedia.org", "https://en.wikipedia.org/", Decision.ALLOW),
+        ("pt.wikipedia.org", "https://wikipedia.org/", Decision.ALLOW),
+        ("GOOGLE.COM.", "https://maps.google.com./", Decision.REJECT),
+    ])
+    async def test_blocks_domain_and_subdomains(self, blocked, address, expected):
+        rule = BlockedDomainsRule(blocked=[blocked])
 
-        rule = BlockedDomainsRule(blocked=["example.com"])
+        response = await rule.execute(Payload(url=URL(address)))
 
-        response1 = await rule.execute(payload1)
-
-        assert response1.error is None
-        assert response1.decision is Decision.REJECT
-
-        response2 = await rule.execute(payload2)
-
-        assert response2.error is None
-        assert response2.decision is Decision.REJECT
-
-        response3 = await rule.execute(payload3)
-
-        assert response3.error is None
-        assert response3.decision is Decision.ALLOW
-
-        response4 = await rule.execute(payload4)
-
-        assert response4.error is None
-        assert response4.decision is Decision.ALLOW
+        assert response.error is None
+        assert response.decision is expected
