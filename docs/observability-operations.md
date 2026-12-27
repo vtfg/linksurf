@@ -3,8 +3,10 @@
 ## Collection
 
 Copy `.env.observability.example` to `.env.observability` and configure the metrics
-and Loki write endpoints, tenant/user IDs, and Grafana Cloud API token. Secrets stay
-in that environment file. The production profile includes Alloy:
+and Loki write endpoints, tenant/user IDs, and basic-auth passwords. Use
+`GRAFANA_METRICS_PASSWORD` for the metrics write token and `GRAFANA_LOGS_PASSWORD`
+for the logs write token. These need `metrics:write` and `logs:write` permissions,
+respectively. Secrets stay in that environment file. The production profile includes Alloy:
 
 ```sh
 docker compose --profile development --profile production up --build --scale linksurf=4

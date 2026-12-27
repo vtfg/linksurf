@@ -66,7 +66,7 @@ prometheus.remote_write "cloud" {
     url = sys.env("GRAFANA_METRICS_URL")
     basic_auth {
       username = sys.env("GRAFANA_METRICS_USER")
-      password = sys.env("GRAFANA_API_TOKEN")
+      password = sys.env("GRAFANA_METRICS_PASSWORD")
     }
     queue_config {
       capacity = 10000
@@ -127,7 +127,7 @@ loki.write "cloud" {
     url = sys.env("GRAFANA_LOGS_URL")
     basic_auth {
       username = sys.env("GRAFANA_LOGS_USER")
-      password = sys.env("GRAFANA_API_TOKEN")
+      password = sys.env("GRAFANA_LOGS_PASSWORD")
     }
   }
 }

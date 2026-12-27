@@ -65,8 +65,9 @@ services:
       GRAFANA_METRICS_URL: http://prometheus:9090/api/v1/write
       GRAFANA_LOGS_URL: http://loki:3100/loki/api/v1/push
       GRAFANA_METRICS_USER: local
+      GRAFANA_METRICS_PASSWORD: local
       GRAFANA_LOGS_USER: local
-      GRAFANA_API_TOKEN: local
+      GRAFANA_LOGS_PASSWORD: local
     volumes:
       - ./config.alloy:/etc/alloy/config.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
