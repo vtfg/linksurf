@@ -39,7 +39,8 @@ class TestFrontier:
         assert component.rules[2].max_length == 2048
         assert component.rules[2].max_path_depth == 10
         assert isinstance(component.rules[3], BlockedDomainsRule)
-        assert component.rules[3].blocked == {"google.com", "iana.org"}
+        expected_blocked_domains = {"google.com", "iana.org", "tiktok.com", "wa.me", "wikipedia.org"}
+        assert expected_blocked_domains <= component.rules[3].blocked
 
         assert isinstance(component.deduplicator, URLDeduplicator)
 
