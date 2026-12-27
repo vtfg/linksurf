@@ -1,20 +1,21 @@
+import asyncio
+
+from langdetect import detect, LangDetectException
+
 from linksurf.common.models import Language
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
-from linksurf.components.base import Filter, FilterResponse
-from linksurf.components.parser.middlewares import LanguageMiddleware
+from linksurf.components.base import Decision, Filter, FilterResponse
 from linksurf.services import Database, Services
+
+TEXT_SAMPLE_MAX_CHARS = 2000
 
 
 class LanguageFilter(Filter):
     """
-    Basic language filter that uses the code returned from the LanguageMiddleware.
-
-    Records the language metric to the domain's Database record.
+    Detects the extracted content's language and checks it against the allowed languages.
     """
-
-    DEPENDS_ON = [LanguageMiddleware]
 
     database: Database
 
@@ -25,7 +26,16 @@ class LanguageFilter(Filter):
         self.database = services.database
 
     async def execute(self, payload: Payload) -> FilterResponse:
-        code = payload.get_metadata("language")
+        extracted = payload.content.extracted if payload.content else None
+        code = None
+
+        if extracted:
+            code = self._from_html_attribute(extracted)
+
+            if code is None:
+                code = await asyncio.to_thread(self._from_text, extracted)
+
+        metadata = {"language": code}
 
         try:
             language = Language(code)
@@ -37,6 +47,33 @@ class LanguageFilter(Filter):
                 await self.database.record_language(payload.url.domain, language.value,
                                                     allowed=language in self.allowed)
             except Exception as e:
-                return FilterResponse(False, Error("Failed to record language metric.", retriable=True, exception=e))
+                return FilterResponse(
+                    error=Error("Failed to record language metric.", retriable=True, exception=e),
+                    metadata=metadata,
+                )
 
-        return FilterResponse(language in self.allowed, None)
+        decision = Decision.ALLOW if language in self.allowed else Decision.REJECT
+        return FilterResponse(decision=decision, metadata=metadata)
+
+    def _from_html_attribute(self, extracted: dict) -> str | None:
+        metadata = extracted.get("metadata") or {}
+        lang = metadata.get("language")
+
+        if not lang:
+            return None
+
+        # take the primary subtag: "pt-BR" -> "pt", "en_US" -> "en"
+        primary = lang.strip().lower().replace("_", "-").split("-")[0]
+
+        return primary or None
+
+    def _from_text(self, extracted: dict) -> str | None:
+        text = extracted.get("text")
+
+        if not text:
+            return None
+
+        try:
+            return detect(text[:TEXT_SAMPLE_MAX_CHARS])
+        except LangDetectException:
+            return None

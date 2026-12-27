@@ -86,6 +86,8 @@ class HTTPRequestSummary:
 class HTTPRequestMetadata:
     correlation_id: str
     component: str
+    observe: bool = True
+    resource: str = "page"
 
 
 @dataclass()
@@ -97,6 +99,7 @@ class HTTPRequest:
     timeout: float = 30.0
     follow_redirects: bool = False
     metadata: HTTPRequestMetadata = field(default_factory=HTTPRequestMetadata)
+    max_bytes: int | None = None
 
     def to_summary(self) -> HTTPRequestSummary:
         return HTTPRequestSummary(
@@ -187,11 +190,26 @@ class HTTPResponse:
         )
 
 
+class ResourceType(StrEnum):
+    PAGE = "page"
+    SITEMAP = "sitemap"
+
+
 class MimeType(str, Enum):
     TEXT = "text/plain"
     HTML = "text/html"
     PDF = "application/pdf"
+    XML = "application/xml"
+    TEXT_XML = "text/xml"
+    GZIP = "application/gzip"
+    X_GZIP = "application/x-gzip"
+    OCTET_STREAM = "application/octet-stream"
     UNKNOWN = "unknown"
+
+
+SITEMAP_MIME_TYPES = (
+    MimeType.XML, MimeType.TEXT_XML, MimeType.GZIP, MimeType.X_GZIP, MimeType.OCTET_STREAM, MimeType.TEXT,
+)
 
 
 @dataclass
@@ -220,12 +238,19 @@ class Language(str, Enum):
 
 
 @dataclass
+class FilterExecution:
+    name: str
+    outcome: str
+    metadata: dict[str, Any]
+
+
+@dataclass
 class ComponentExecution:
     component: str
     rules: list[str]
     deduplicator: str | None
-    middlewares: list[str]
-    filters: list[str]
+    filters: list[FilterExecution]
+    outcome: str | None = None
     retries: int = 0
     # seen: bool | None -> future: response from Deduplicator (?!)
     error: str | None = None
@@ -233,6 +258,10 @@ class ComponentExecution:
     retriable: bool | None = None
     started_at: datetime | None = None  # doesn't reset on retries
     finished_at: datetime | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ComponentExecution:
+        return cls(**{**data, "filters": [FilterExecution(**result) for result in data["filters"]]})
 
 
 class CrawlStatus(StrEnum):
@@ -309,7 +338,8 @@ class Crawl:
     redirects: list[Redirect] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))  # first component's started_at
-    finished_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))  # last component's finished_at
+    finished_at: datetime | None = None
+    resource: ResourceType = ResourceType.PAGE
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Crawl:
@@ -317,12 +347,13 @@ class Crawl:
 
         return cls(
             id=data["id"],
-            components=[ComponentExecution(**component) for component in data["components"]],
+            components=[ComponentExecution.from_dict(component) for component in data["components"]],
             status=CrawlStatus(data.get("status", CrawlStatus.PENDING.value)),
             request=HTTPRequestSummary(**data["request"]) if data.get("request") else None,
             response=HTTPResponseSummary(
                 **{**response, "redirects": [Redirect(**r) for r in response.get("redirects", [])]}
             ) if response else None,
+            resource=ResourceType(data.get("resource", ResourceType.PAGE)),
             content=Content(**data["content"]) if data.get("content") else None,
             redirects=[Redirect(**r) for r in data.get("redirects", [])],
             metadata=data.get("metadata", {}),

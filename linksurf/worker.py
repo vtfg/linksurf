@@ -8,6 +8,7 @@ from linksurf.backqueue import BackQueue
 from linksurf.common.constants import BUCKET_COUNT, MAX_BUCKET_MOVES
 from linksurf.common.models import BucketState, WorkerModel, WorkerStatus
 from linksurf.logger import Logger
+from linksurf.observability import metrics
 from linksurf.services import Database, Lock
 from linksurf.services import Services
 
@@ -56,6 +57,9 @@ class Worker:
 
         await self.refresh()
 
+        metrics.worker_state.labels("ready").set(1)
+        metrics.worker_state.labels("draining").set(0)
+
         Logger().info("worker.start", identifier=self.identifier)
 
     async def on_stop(self) -> None:
@@ -64,6 +68,9 @@ class Worker:
         """
 
         await self.release()
+
+        metrics.worker_state.labels("ready").set(0)
+        metrics.worker_state.labels("draining").set(0)
 
         Logger().info("worker.stop", identifier=self.identifier)
 
@@ -108,6 +115,9 @@ class Worker:
         """
 
         self.status = WorkerStatus.DRAINING
+
+        metrics.worker_state.labels("ready").set(0)
+        metrics.worker_state.labels("draining").set(1)
 
         self.back_queue.drain()
 
@@ -157,6 +167,8 @@ class Worker:
         ]
 
         self.back_queue.set_buckets(assignments)
+
+        metrics.owned_buckets.set(len(assignments))
 
     async def reconcile(self) -> None:
         """

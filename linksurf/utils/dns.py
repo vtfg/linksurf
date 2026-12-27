@@ -4,6 +4,8 @@ from urllib.parse import urlsplit
 
 import socks
 
+from linksurf.observability import metrics
+from linksurf.utils.network import network_error_category
 
 def check_domain_availability(domain, port=80, timeout=5.0, proxy: str | None = None) -> Tuple[bool, str | None]:
     """
@@ -29,7 +31,9 @@ def check_domain_availability(domain, port=80, timeout=5.0, proxy: str | None = 
             ip = sock.getproxysockname()[0] if proxy else sock.getpeername()[0]
 
             return True, ip
-    except Exception:
+    except Exception as error:
+        metrics.network_failures.labels("dns_probe", network_error_category(error)).inc()
+
         # covers unresolved domains, refused/timed-out connections, and SOCKS-specific
         # failures (proxy auth, proxy-side resolution failure, etc.) alike
         return False, None

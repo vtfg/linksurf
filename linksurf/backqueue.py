@@ -1,24 +1,33 @@
 import asyncio
 import time
-from asyncio import sleep, Lock, Queue
-from datetime import datetime, timezone, timedelta
+from asyncio import Lock, Queue, sleep
+from contextvars import Context
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import cast
 
-from linksurf.common.models import BucketModel, BucketState
-from linksurf.common.models import HTTPResponse, URL
+from linksurf.common.models import BucketModel, BucketState, HTTPResponse
 from linksurf.common.payload import Payload
 from linksurf.logger import Logger
-from linksurf.services import Services, Cache, Database
+from linksurf.observability import metrics
+from linksurf.services import Cache, Database, Services
 from linksurf.services.cache import ONE_DAY_IN_SECONDS
-from linksurf.services.fetcher import ConnectError, ConnectTimeoutError, ReadError, ReadTimeoutError
+from linksurf.services.fetcher import (
+    ConnectError,
+    ConnectTimeoutError,
+    ReadError,
+    ReadTimeoutError,
+)
 from linksurf.utils.hashing import bucketize
 
 DEFAULT_DOMAIN_DELAY = 1.0  # seconds
 LOCK_DURATION_SECONDS = ONE_DAY_IN_SECONDS
 MAX_ACTIVE_DOMAINS = 250  # 5x the Downloader's concurrency to prevent idle workers
+DOMAIN_REFILL_BATCH_SIZE = 16
 MAX_URLS_PER_DOMAIN = 5
 
 LOCK_TRIGGERING_STATUS_CODES = {403, 429, 500, 502, 503}
+RETRY_AFTER_STATUS_CODES = {429, 503}
 LOCK_TRIGGERING_EXCEPTIONS = (ConnectTimeoutError, ReadTimeoutError, ReadError, ConnectError)
 
 
@@ -152,7 +161,11 @@ class BackQueue:
         if domain not in self.queues:
             self.queues[domain] = Queue()
 
+        payload.enqueued_at = time.monotonic()
+
         await self.queues[domain].put(payload)
+
+        self.update_metrics()
 
         if domain not in self.locks:
             self.locks[domain] = Lock()
@@ -180,11 +193,6 @@ class BackQueue:
         """
 
         while True:
-            # outside the lock below because _enqueue_new_domain already takes
-            while len(self.queues) < MAX_ACTIVE_DOMAINS:
-                if not await self._enqueue_new_domain():
-                    break
-
             # scanning and consuming must be atomic to prevent TOCTOU window errors
             # ^ mostly KeyError from trying to read from release_time a few milliseconds after the domain has been cleaned up
             async with self.lock:
@@ -200,28 +208,30 @@ class BackQueue:
                         self.release_times[domain] = now + DEFAULT_DOMAIN_DELAY
 
                         payload = await queue.get()
+                        metrics.queue_wait.observe(time.monotonic() - payload.enqueued_at)
+                        self.update_metrics()
                         bucket = bucketize(domain)
                         self._in_flight_buckets[bucket] = self._in_flight_buckets.get(bucket, 0) + 1
 
                         return payload, lock
 
-                # temporary log used to check how many and how much time the workers stay idle
-                # if higher than expected the MAX_ACTIVE_DOMAINS could be increased or new seeds from different domains added
-                # Logger().debug("back_queue.debug", message="No available domains.")
-
-            await sleep(1)
+            if not await self._enqueue_new_domains():
+                await sleep(1)
 
     async def report(self, payload: Payload, response: HTTPResponse | None, exception: Exception | None = None) -> None:
         """
         Adjusts a domain's delay based on the response's status code and elapsed time.
 
         A blocking status code or a connection exception causes a temporary domain lock and eventually a permanent block.
+
+        Rate-limited and unavailable responses can set the lock deadline with Retry-After.
         """
 
         domain = payload.url.domain
 
         try:
             delay_seconds = DEFAULT_DOMAIN_DELAY
+            release_time = None
 
             should_lock = (
                     (response is not None and response.status_code in LOCK_TRIGGERING_STATUS_CODES)
@@ -229,7 +239,16 @@ class BackQueue:
             )
 
             if should_lock:
-                until = datetime.now(timezone.utc) + timedelta(seconds=LOCK_DURATION_SECONDS)
+                now = datetime.now(timezone.utc)
+                retry_after = None
+
+                if response is not None and response.status_code in RETRY_AFTER_STATUS_CODES:
+                    retry_after = self._retry_after_deadline(response.headers.get("retry-after"), now)
+
+                until = retry_after or now + timedelta(seconds=LOCK_DURATION_SECONDS)
+                release_time = until.timestamp()
+                delay_seconds = (until - now).total_seconds()
+
                 reason = f"Received status {response.status_code}" if response is not None else f"Caught exception {type(exception).__name__}"
 
                 try:
@@ -247,12 +266,15 @@ class BackQueue:
                 except Exception as e:
                     Logger().error("back_queue.error", message="Failed to reset domain lock.", exception=str(e))
 
-            self.release_times[domain] = time.time() + delay_seconds
+            self.release_times[domain] = (
+                release_time if release_time is not None else time.time() + delay_seconds
+            )
 
             Logger().debug("back_queue.debug", message=f"Adjusted {domain} delay to {delay_seconds}s")
 
             if should_lock or self.queues[domain].empty():
-                asyncio.create_task(self._cleanup_domain(domain))
+                # Queue maintenance must not inherit the completed Downloader crawl.
+                asyncio.create_task(self._cleanup_domain(domain), context=Context())
         finally:
             await self.complete(payload)
 
@@ -278,9 +300,33 @@ class BackQueue:
 
         self._draining = True
 
+    @staticmethod
+    def _retry_after_deadline(value: str | None, now: datetime) -> datetime | None:
+        if value is None:
+            return None
+
+        value = value.strip(" \t")
+
+        try:
+            if value.isascii() and value.isdecimal():
+                deadline = now + timedelta(seconds=int(value))
+            else:
+                deadline = parsedate_to_datetime(value)
+
+                if deadline.tzinfo is None:
+                    # The obsolete asctime HTTP-date format has an implicit UTC timezone.
+                    deadline = deadline.replace(tzinfo=timezone.utc)
+
+            if deadline >= now:
+                return max(deadline, now + timedelta(seconds=DEFAULT_DOMAIN_DELAY))
+        except (ValueError, OverflowError):
+            return None
+
+        return None
+
     async def _cleanup_domain(self, domain: str) -> None:
         """
-        Deletes all domain related elements (queue, release time and lock) from in-memory properties and replaces with a new one.
+        Removes the domain's local state after its final request.
         """
 
         lock = self.locks.get(domain)
@@ -294,20 +340,22 @@ class BackQueue:
                 self.release_times.pop(domain, None)
                 self.locks.pop(domain, None)
 
+                self.update_metrics()
+
         Logger().debug("back_queue.debug", message=f"Removed domain {domain}.")
 
-        await self._enqueue_new_domain()
-
-    async def _enqueue_new_domain(self) -> bool:
+    async def _enqueue_new_domains(self) -> bool:
         """
-        Returns `True` if a new domain was successfully enqueued.
+        Refill a bounded batch of the highest-priority pending domains.
         """
 
         if self._draining:
             return False
 
         async with self.lock:
-            if len(self.queues) >= MAX_ACTIVE_DOMAINS:
+            slots = min(DOMAIN_REFILL_BATCH_SIZE, MAX_ACTIVE_DOMAINS - len(self.queues))
+
+            if self._draining or slots <= 0:
                 return False
 
             current_domains = list(self.queues.keys())
@@ -324,36 +372,30 @@ class BackQueue:
             if not fetchable_buckets:
                 return False
 
-            new_domains = await self.database.get_distinct_domains(current_domains + excluded_domains,
-                                                                   fetchable_buckets,
-                                                                   limit=1)
+            batches = await self.database.get_pending_domain_batches(
+                current_domains + excluded_domains,
+                fetchable_buckets,
+                domain_limit=slots,
+                urls_per_domain=MAX_URLS_PER_DOMAIN,
+            )
 
-            # Logger().debug("back_queue.debug", new=new_domains, excluded=excluded_domains, current=current_domains)
+            admitted = False
 
-            if not new_domains:
-                return False
+            for domain, payloads in batches:
+                bucket = bucketize(domain)
 
-            domain = new_domains[0]
+                for payload in payloads:
+                    if self._draining or bucket not in self.buckets or bucket in self._draining_buckets:
+                        break
 
-            urls = await self.database.get_domain_urls(domain, limit=MAX_URLS_PER_DOMAIN)
+                    await self.put(payload)
+                    admitted = True
 
-            if not urls:
-                return False
+            return admitted
 
-            for url in urls:
-                # fresh Payload because these URLs have never been crawled
-                payload = Payload(
-                    url=URL(url.address),
-                    priority=url.priority,
-                    correlation_id=url.correlation_id,
-                    discovered_at=url.discovered_at,
-                )
-
-                await self.put(payload)
-
-            Logger().debug("back_queue.debug", message=f"Enqueueing {domain} with {len(urls)} URLs.")
-
-            return True
+    def update_metrics(self) -> None:
+        metrics.queue_depth.set(sum(queue.qsize() for queue in self.queues.values()))
+        metrics.active_domains.set(len(self.queues))
 
     def _bucket_has_work(self, bucket: int) -> bool:
         if self._in_flight_buckets.get(bucket, 0) > 0:

@@ -1,0 +1,29 @@
+from unittest.mock import AsyncMock
+
+import pytest
+
+from linksurf.services.blob import S3BlobStorage
+
+
+@pytest.mark.parametrize('fails', [False, True])
+async def test_upload_measures_the_real_write_and_keeps_the_original_error(metrics, fails):
+    storage = S3BlobStorage('bucket', 'http://localhost', 'access', 'secret')
+    storage._client = AsyncMock()
+    failure = OSError('unavailable')
+
+    if fails:
+        storage._client.put_object.side_effect = failure
+
+        with pytest.raises(OSError) as caught:
+            await storage.upload(b'body', 'key')
+
+        assert caught.value is failure
+    else:
+        await storage.upload(b'body', 'key')
+
+    storage._client.put_object.assert_awaited_once_with(Bucket='bucket', Key='key', Body=b'body')
+    labels = {'service': 'S3BlobStorage', 'operation': 'upload'}
+    assert metrics.registry.get_sample_value('linksurf_storage_writes_duration_seconds_count', labels) == 1
+    assert metrics.registry.get_sample_value('linksurf_storage_writes_total', {
+        **labels, 'outcome': 'error' if fails else 'success',
+    }) == 1

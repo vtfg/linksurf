@@ -6,6 +6,7 @@ import redis.asyncio as redis
 
 from linksurf.common.models import URL
 from linksurf.common.settings import Settings
+from linksurf.observability import metrics
 from linksurf.services.base import Service
 
 ONE_DAY_IN_SECONDS = 60 * 60 * 24
@@ -44,11 +45,10 @@ class Cache(Service):
     async def get_domain_status(self, domain: str, port: int) -> Tuple[bool, str | None] | None:
         raise NotImplementedError()
 
-    async def save_domain_robots_txt(self, domain: str, port: int, status_code: int, content_type: str | None,
-                                     text: str) -> None:
+    async def save_domain_robots_txt(self, origin: str, record: RobotsRecord) -> None:
         raise NotImplementedError()
 
-    async def get_domain_robots_txt(self, domain: str, port: int) -> RobotsRecord | None:
+    async def get_domain_robots_txt(self, origin: str) -> RobotsRecord | None:
         raise NotImplementedError()
 
     async def mark_url_seen(self, url: URL) -> None:
@@ -126,26 +126,25 @@ class RedisCache(Cache):
 
         return None
 
-    async def save_domain_robots_txt(self, domain: str, port: int, status_code: int, content_type: str | None,
-                                     text: str) -> None:
+    async def save_domain_robots_txt(self, origin: str, record: RobotsRecord) -> None:
         if self._client is None:
             raise RuntimeError("Service not started.")
 
-        key = f"{_DOMAIN_KEY_PREFIX}{domain}@{port}{_DOMAIN_ROBOTS_SUFFIX}"
+        key = f"{_DOMAIN_KEY_PREFIX}{origin}{_DOMAIN_ROBOTS_SUFFIX}"
 
         await self._client.hset(key, mapping={
-            "status_code": status_code,
-            "content_type": content_type or "",
-            "text": text,
+            "status_code": record.status_code,
+            "content_type": record.content_type or "",
+            "text": record.text,
         })
 
         await self._client.expire(key, _ROBOTS_CACHE_TTL)
 
-    async def get_domain_robots_txt(self, domain: str, port: int) -> RobotsRecord | None:
+    async def get_domain_robots_txt(self, origin: str) -> RobotsRecord | None:
         if self._client is None:
             raise RuntimeError("Service not started.")
 
-        key = f"{_DOMAIN_KEY_PREFIX}{domain}@{port}{_DOMAIN_ROBOTS_SUFFIX}"
+        key = f"{_DOMAIN_KEY_PREFIX}{origin}{_DOMAIN_ROBOTS_SUFFIX}"
 
         data = await self._client.hgetall(key)
 
@@ -174,7 +173,10 @@ class RedisCache(Cache):
         if self._client is None:
             raise RuntimeError("Service not started.")
 
-        return await self._client.sismember(_URL_SEEN_CACHE_KEY, url.hash) == 1
+        url_hash = url.hash
+
+        with metrics.redis_seen_check_duration.labels(command="SISMEMBER").time():
+            return await self._client.sismember(_URL_SEEN_CACHE_KEY, url_hash) == 1
 
     async def are_urls_seen(self, urls: list[URL]) -> list[bool]:
         if self._client is None:
@@ -183,10 +185,10 @@ class RedisCache(Cache):
         if not urls:
             return []
 
-        results = await self._client.smismember(
-            _URL_SEEN_CACHE_KEY,
-            [url.hash for url in urls],
-        )
+        hashes = [url.hash for url in urls]
+
+        with metrics.redis_seen_check_duration.labels(command="SMISMEMBER").time():
+            results = await self._client.smismember(_URL_SEEN_CACHE_KEY, hashes)
 
         return [bool(result) for result in results]
 

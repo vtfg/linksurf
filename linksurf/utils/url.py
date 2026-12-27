@@ -1,5 +1,10 @@
 import hashlib
+from collections.abc import Iterable, Iterator
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, parse_qsl, urlencode, urlunsplit
+
+if TYPE_CHECKING:
+    from linksurf.common.models import URL
 
 
 def hash_url(url: str) -> str:
@@ -62,3 +67,21 @@ def normalize_url(url: str) -> str:
     normalized = urlunsplit((scheme, domain, path, query, fragment))
 
     return normalized
+
+
+def deduplicate_urls(locations: Iterable[str], *, exclude: str | None = None) -> Iterator["URL"]:
+    from linksurf.common.models import URL
+
+    seen = {exclude} if exclude else set()
+
+    for location in locations:
+        try:
+            url = URL(location.strip())
+        except ValueError:
+            continue
+
+        address = url.address
+
+        if url.domain and address not in seen:
+            seen.add(address)
+            yield url

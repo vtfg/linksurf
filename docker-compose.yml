@@ -7,6 +7,15 @@ x-linksurf: &linksurf
   restart: no
   stop_grace_period: 2m30s
   profiles: [ production ]
+  expose:
+    - "9100"
+  labels:
+    linksurf.observability: worker
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
   env_file:
     - .env
   depends_on:
@@ -108,11 +117,42 @@ services:
       RABBITMQ_HOST: rabbitmq
       REDIS_HOST: redis
 
+
+  alloy:
+    image: grafana/alloy:v1.11.3
+    profiles: [ production ]
+    restart: unless-stopped
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    env_file:
+      - path: .env.observability
+        required: false
+    environment:
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-linksurf}
+    volumes:
+      - ./observability/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy:/var/lib/alloy/data
+    expose:
+      - "12345"
+    networks:
+      - network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/localhost/12345; echo -e 'GET /-/ready HTTP/1.0\r\n\r\n' >&3; read -r status <&3; [[ $$status == *'200 OK'* ]]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 volumes:
   mongodb:
   redis:
   minio:
   rabbitmq:
+  alloy:
 
 networks:
   network:

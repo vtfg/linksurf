@@ -1,0 +1,52 @@
+groups:
+  - name: linksurf-recording
+    interval: 60s
+    rules:
+      - record: linksurf:component_executions_error_ratio:rate5m
+        expr: sum by (environment, component) (rate(linksurf_component_executions_total{outcome="error"}[5m])) / sum by (environment, component) (rate(linksurf_component_executions_total[5m]))
+      - record: linksurf:component_executions_mean_duration_seconds:rate5m
+        expr: sum by (environment, component) (rate(linksurf_component_executions_duration_seconds_sum[5m])) / sum by (environment, component) (rate(linksurf_component_executions_duration_seconds_count[5m]))
+  - name: linksurf-alerts
+    interval: 60s
+    rules:
+      # Change 4 to the desired fleet size during operator setup.
+      - alert: LinksurfMissingWorkers
+        expr: sum by (environment) (up{job="linksurf"}) < 4 or absent(up{job="linksurf"})
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Linksurf fleet has fewer than four reachable workers
+          description: Check worker restarts, discovery labels, and Alloy connectivity.
+      - alert: LinksurfStalledQueuedWork
+        expr: sum by (environment) (linksurf_queue_items) > 0 and (sum by (environment) (increase(linksurf_component_executions_total{component="Downloader"}[10m])) or sum by (environment) (linksurf_queue_items) * 0) == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Queued work is not completing Downloader attempts
+          description: Inspect domain delays, event loop lag, and dependency failures.
+      - alert: LinksurfExecutionErrors
+        expr: linksurf:component_executions_error_ratio:rate5m > 0.1 and sum by (environment, component) (increase(linksurf_component_executions_total[5m])) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than ten percent of component attempts are failing
+          description: Inspect component error logs and stacktraces; executor failures are a separate layer.
+      - alert: LinksurfCollectorMissing
+        expr: absent(up{job="linksurf-alloy"}) or up{job="linksurf-alloy"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Linksurf collector is unreachable
+          description: Check the Alloy healthcheck and container logs.
+      - alert: LinksurfTelemetryDeliveryFailures
+        expr: sum by (environment) (rate(prometheus_remote_storage_samples_failed_total{job="linksurf-alloy"}[5m])) > 0 or sum by (environment) (rate(loki_write_dropped_entries_total{job="linksurf-alloy"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Observability data delivery is failing
+          description: Check credentials, endpoints, queue pressure, and remote ingestion limits.

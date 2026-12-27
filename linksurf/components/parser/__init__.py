@@ -1,30 +1,33 @@
 import asyncio
+import re
+from collections.abc import Iterable
+from itertools import batched
 
 from linksurf.broker.base import Broker
-from linksurf.common.models import URL, Link
+from linksurf.common.models import Link, ResourceType
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
 from linksurf.components.base import ConsumerComponent
-from linksurf.components.parser.extractors import (
-    ExtractorsRegistry,
-    ExtractorRules
-)
+from linksurf.components.parser.extractors import ExtractorsRegistry
 from linksurf.components.parser.extractors.html import (
     AuthorExtractor,
     LinksExtractor,
     MetadataExtractor,
-    TextExtractor,
 )
-from linksurf.components.parser.filters import LanguageFilter
-from linksurf.components.parser.middlewares import LanguageMiddleware
+from linksurf.components.parser.extractors.sitemap import Sitemap, SitemapExtractor
 from linksurf.logger import Logger
+from linksurf.observability import metrics
 from linksurf.services import Services, BlobStorage, Cache
+from linksurf.utils.url import deduplicate_urls
 
 
 class Parser(ConsumerComponent):
     NAME = "Parser"
-    TOPIC = "url.parse"
+    CONCURRENCY = {
+        ResourceType.PAGE: 10,
+        ResourceType.SITEMAP: 2,
+    }
 
     blob_storage: BlobStorage
     cache: Cache
@@ -32,18 +35,11 @@ class Parser(ConsumerComponent):
     def __init__(self, broker: Broker):
         super().__init__(broker)
 
-        self.middlewares = [
-            # LanguageMiddleware(),
-        ]
-        self.filters = [
-            # LanguageFilter(allowed=[Language.PORTUGUESE]),
-        ]
-
         self.extractors_registry = ExtractorsRegistry()
         self.extractors_registry.register(MetadataExtractor())
-        self.extractors_registry.register(LinksExtractor(), callback=self._filter_and_publish_links)
+        self.extractors_registry.register(LinksExtractor(), callback=self._publish_links)
         self.extractors_registry.register(AuthorExtractor())
-        # self.extractors_registry.register(TextExtractor())
+        self.extractors_registry.register(SitemapExtractor(), callback=self._publish_sitemap)
 
     async def on_start(self, settings: Settings, services: Services):
         await super().on_start(settings, services)
@@ -51,7 +47,8 @@ class Parser(ConsumerComponent):
         self.blob_storage = services.blob_storage
         self.cache = services.cache
 
-        await self.subscribe(self.TOPIC, self.parse, concurrency=10)
+        for resource, concurrency in self.CONCURRENCY.items():
+            await self.subscribe(f"url.parse.{resource.value}", self.parse, concurrency=concurrency)
 
     async def parse(self, payload: Payload) -> Error | None:
         if payload.content is None:
@@ -65,47 +62,55 @@ class Parser(ConsumerComponent):
         if contents is None:
             return Error("Blob downloaded content is empty.", retriable=False)
 
-        extracted = {}
+        results = await asyncio.to_thread(self.extractors_registry.extract, payload, contents)
 
-        extraction_results = await asyncio.to_thread(
-            self.extractors_registry.extract,
-            payload,
-            contents,
-        )
-
-        if not extraction_results:
+        if not results:
             return Error("No matching extractors for content.", retriable=False)
 
-        for result in extraction_results:
+        extracted = {}
+        resource = ResourceType.PAGE
+
+        for result in results:
+            extractor = result.entry.extractor
+
             if result.exception is not None:
+                if isinstance(extractor, SitemapExtractor):
+                    # Plain text and binary responses can also match the sitemap MIME types.
+                    if payload.is_sitemap:
+                        return Error("Invalid sitemap.", retriable=False, exception=result.exception)
+
+                    return None
+
                 Logger().warning(
                     "component.warning",
-                    message=f"Extractor {result.entry.extractor.NAME} failed for {payload.url.address}",
+                    message=f"Extractor {extractor.NAME} failed for {payload.url.address}",
                     exception=str(result.exception),
                 )
 
                 continue
 
+            data = result.data
+
             if result.entry.callback:
-                await result.entry.callback(payload, result.data)
+                await result.entry.callback(payload, data)
 
-            extracted[result.entry.extractor.NAME] = result.data
+            if isinstance(data, Sitemap):
+                resource = ResourceType.SITEMAP
+                data = data.summary
 
+            extracted[extractor.NAME] = data
+
+        payload.resource = resource
         payload.content.extracted = extracted
 
-        proceed, error = await self.filter(payload)
+        if extracted:
+            metrics.pipeline.labels("parsed").inc()
 
-        # currently the extracted text is only used for language filtering
-        # no point in saving to the database
-        extracted.pop("text", None)
+        if not payload.is_sitemap:
+            proceed, error = await self._filter_page(payload)
 
-        payload.content.extracted = extracted
-
-        if error is not None:
-            return error
-
-        if not proceed:
-            return None
+            if error is not None or not proceed:
+                return error
 
         payload.published = True
 
@@ -113,44 +118,60 @@ class Parser(ConsumerComponent):
 
         return None
 
-    async def _filter_and_publish_links(self, payload: Payload, links: list[Link]):
-        if not isinstance(links, list):
-            return
+    async def _filter_page(self, payload: Payload) -> tuple[bool | None, Error | None]:
+        proceed, error = await self.filter(payload)
 
-        current_url = payload.url.address
+        language = payload.get_metadata("language")
 
-        unique_urls: dict[str, URL] = {}
+        if not isinstance(language, str) or not re.fullmatch("[a-z]{2}", language):
+            language = "unknown"
 
-        for link in links:
-            if not isinstance(link, Link):
-                continue
+        metrics.content_languages.labels(language).inc()
 
-            url = URL(link.target)
-            normalized_target = url.address
+        # currently the extracted text is only used for language filtering
+        # no point in saving to the database
+        payload.content.extracted.pop("text", None)
 
-            if normalized_target == current_url:
-                continue
+        return proceed, error
 
-            unique_urls.setdefault(normalized_target, url)
+    async def _publish_links(self, payload: Payload, links: list[Link]):
+        metrics.content_links.labels(ResourceType.PAGE.value).observe(len(links))
 
-        urls = list(unique_urls.values())
+        await self._publish_urls(payload, (link.target for link in links), ResourceType.PAGE)
 
-        try:
-            seen_results = await self.cache.are_urls_seen(urls)
-        except Exception as e:
-            Logger().warning(
-                "component.warning",
-                message="Failed to check if urls are seen.",
-                exception=str(e),
+    async def _publish_sitemap(self, payload: Payload, sitemap: Sitemap):
+        metrics.content_links.labels(ResourceType.SITEMAP.value).observe(len(sitemap.locations))
+
+        resource = ResourceType.SITEMAP if sitemap.is_index else ResourceType.PAGE
+
+        await self._publish_urls(payload, sitemap.locations, resource)
+
+    async def _publish_urls(
+        self,
+        payload: Payload,
+        locations: Iterable[str],
+        resource: ResourceType,
+    ) -> None:
+        urls = deduplicate_urls(locations, exclude=payload.url.address)
+
+        for batch in batched(urls, 500):
+            try:
+                seen_results = await self.cache.are_urls_seen(list(batch))
+            except Exception as e:
+                Logger().warning(
+                    "component.warning",
+                    message="Failed to check if URLs are seen.",
+                    exception=str(e),
+                )
+
+                # The Frontier still deduplicates every URL.
+                seen_results = [False] * len(batch)
+
+            unseen = tuple(
+                Payload(url, resource=resource)
+                for url, seen in zip(batch, seen_results)
+                if not seen
             )
 
-            return
-
-        links_payloads = [
-            Payload(url=url)
-            for url, seen in zip(urls, seen_results)
-            if not seen
-        ]
-
-        if len(links_payloads) > 0:
-            await self.publish("url.process", links_payloads)
+            if unseen:
+                await self.publish("url.process", *unseen)

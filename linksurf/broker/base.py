@@ -1,6 +1,7 @@
 from typing import Any, Callable
 
-from linksurf.common.constants import MIN_QUEUE_PRIORITY
+from linksurf.common.constants import MAX_QUEUE_PRIORITY
+from linksurf.common.payload import Payload
 
 
 class Broker:
@@ -10,13 +11,17 @@ class Broker:
     async def disconnect(self):
         raise NotImplementedError()
 
-    async def seed(self, topic: str, data: Any):
-        raise NotImplementedError()
+    async def seed(self, topic: str, *payloads: Payload) -> None:
+        await self.publish(topic, *((payload, MAX_QUEUE_PRIORITY) for payload in payloads))
 
     async def subscribe(self, topic: str, handler: Callable[[Any], Any], concurrency: int = 1):
         raise NotImplementedError()
 
-    async def publish(self, topic: str, data: Any, priority: int = MIN_QUEUE_PRIORITY):
+    async def publish(self, topic: str, *messages: tuple[Payload, int]) -> None:
+        """
+        Publish payloads paired with their queue priorities.
+        """
+
         raise NotImplementedError()
 
     async def loop(self):
