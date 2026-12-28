@@ -1,0 +1,65 @@
+name: linksurf
+
+services:
+  redis:
+    image: redis
+    restart: always
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    command: >
+      sh -c "rabbitmq-plugins enable rabbitmq_consistent_hash_exchange && rabbitmq-server"
+    hostname: rabbitmq
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:?}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    volumes:
+      - rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  alloy:
+    image: grafana/alloy:v1.11.3
+    restart: unless-stopped
+    command: [ "run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy" ]
+    environment:
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-linksurf}
+      LINKSURF_ENVIRONMENT: ${LINKSURF_ENVIRONMENT:-production}
+      GRAFANA_METRICS_URL: ${GRAFANA_METRICS_URL:-}
+      GRAFANA_METRICS_USER: ${GRAFANA_METRICS_USER:-}
+      GRAFANA_METRICS_PASSWORD: ${GRAFANA_METRICS_PASSWORD:-}
+      GRAFANA_LOGS_URL: ${GRAFANA_LOGS_URL:-}
+      GRAFANA_LOGS_USER: ${GRAFANA_LOGS_USER:-}
+      GRAFANA_LOGS_PASSWORD: ${GRAFANA_LOGS_PASSWORD:-}
+    volumes:
+      - ./observability/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy:/var/lib/alloy/data
+    expose:
+      - "12345"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: [ "CMD", "bash", "-ec", "exec 3<>/dev/tcp/localhost/12345; echo -e 'GET /-/ready HTTP/1.0\r\n\r\n' >&3; read -r status <&3; [[ $$status == *'200 OK'* ]]" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  redis:
+  rabbitmq:
+  alloy:
