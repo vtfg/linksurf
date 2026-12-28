@@ -1,0 +1,3 @@
+FROM grafana/alloy:v1.11.3
+
+COPY config.alloy /etc/alloy/config.alloy
