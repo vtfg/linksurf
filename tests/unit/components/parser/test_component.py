@@ -3,10 +3,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from linksurf.broker.rabbitmq import PUBLISH_BATCH_SIZE, RabbitMQBroker
-from linksurf.common.models import Content, HTTPResponseSummary, Language, MimeType, ResourceType, URL
+from linksurf.common.models import Content, HTTPResponseSummary, MimeType, ResourceType, URL
 from linksurf.common.payload import Payload
 from linksurf.components.parser import Parser
-from linksurf.components.parser.filters import LanguageFilter
 from tests.fakes.broker import FakeBroker
 
 
@@ -61,15 +60,18 @@ class TestParser:
 
     @pytest.mark.parametrize('language,code,expected', [
         ('pt', 'pt', 'pt'), ('en', 'en', 'en'), ('user-controlled-label', 'user', 'unknown'),
+        (None, 'pt', 'pt'),
     ])
     async def test_measures_language_and_links_before_filtering(self, metrics, services, settings, listener,
                                                               language, code, expected):
         broker = FakeBroker()
         parser = Parser(broker)
-        parser.filters = [LanguageFilter(allowed=[Language.PORTUGUESE])]
         payload = Payload(URL('https://example.com/'), crawl_id='crawl', content=Content('key', MimeType.HTML),
                           metadata={'language': 'stale'})
-        html = (f'<html lang="{language}"><head><title>Page</title></head><body>'
+        lang_attribute = f' lang="{language}"' if language is not None else ''
+        html = (f'<html{lang_attribute}><head><title>Page</title></head><body>'
+                '<p>Este artigo explica como os municípios brasileiros protegem suas florestas '
+                'e melhoram a qualidade de vida das comunidades locais.</p>'
                 '<a href="/next">First</a><a href="/next">Second</a></body></html>').encode()
         payload.response = HTTPResponseSummary(200, {'Content-Type': 'text/html'}, 'utf-8', 1, len(html), [])
         services.blob_storage.mock('download', html)
@@ -86,7 +88,8 @@ class TestParser:
         assert metrics.registry.get_sample_value('linksurf_content_links_count', {'resource': 'page'}) == 1
         assert metrics.registry.get_sample_value('linksurf_content_links_sum', {'resource': 'page'}) == 2
         assert len(broker.messages['url.process']) == 1
-        assert payload.published is (language == 'pt')
+        assert payload.published is (code == 'pt')
+        assert 'text' not in payload.content.extracted
 
     @pytest.mark.parametrize("body", [
         b"<html/>",

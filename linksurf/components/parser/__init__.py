@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from itertools import batched
 
 from linksurf.broker.base import Broker
-from linksurf.common.models import Link, ResourceType
+from linksurf.common.models import Language, Link, ResourceType
 from linksurf.common.payload import Payload
 from linksurf.common.settings import Settings
 from linksurf.common.types import Error
@@ -14,8 +14,10 @@ from linksurf.components.parser.extractors.html import (
     AuthorExtractor,
     LinksExtractor,
     MetadataExtractor,
+    TextExtractor,
 )
 from linksurf.components.parser.extractors.sitemap import Sitemap, SitemapExtractor
+from linksurf.components.parser.filters import LanguageFilter
 from linksurf.logger import Logger
 from linksurf.observability import metrics
 from linksurf.services import Services, BlobStorage, Cache
@@ -35,10 +37,15 @@ class Parser(ConsumerComponent):
     def __init__(self, broker: Broker):
         super().__init__(broker)
 
+        self.filters = [
+            LanguageFilter(allowed=[Language.PORTUGUESE]),
+        ]
+
         self.extractors_registry = ExtractorsRegistry()
         self.extractors_registry.register(MetadataExtractor())
         self.extractors_registry.register(LinksExtractor(), callback=self._publish_links)
         self.extractors_registry.register(AuthorExtractor())
+        self.extractors_registry.register(TextExtractor())
         self.extractors_registry.register(SitemapExtractor(), callback=self._publish_sitemap)
 
     async def on_start(self, settings: Settings, services: Services):
@@ -58,9 +65,6 @@ class Parser(ConsumerComponent):
             contents = await self.blob_storage.download(payload.content.key)
         except Exception as e:
             return Error("Blob download failed.", retriable=True, exception=e)
-
-        if contents is None:
-            return Error("Blob downloaded content is empty.", retriable=False)
 
         results = await asyncio.to_thread(self.extractors_registry.extract, payload, contents)
 
