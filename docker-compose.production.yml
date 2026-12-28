@@ -64,7 +64,8 @@ services:
     volumes:
       - rabbitmq:/var/lib/rabbitmq
     healthcheck:
-      test: [ "CMD", "rabbitmq-diagnostics", "ping" ]
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "check_port_listener", "5672" ]
+      start_period: 60s
       interval: 10s
       timeout: 5s
       retries: 5
