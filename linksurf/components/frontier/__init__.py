@@ -1,3 +1,4 @@
+from importlib.resources import files
 from uuid import uuid4
 
 from linksurf.broker.base import Broker
@@ -38,11 +39,14 @@ class Frontier(ConsumerComponent):
     def __init__(self, broker: Broker):
         super().__init__(broker)
 
+        domain_list = files("linksurf.resources").joinpath("blocked_domains.txt")
+        blocked_domains = domain_list.read_text(encoding="utf-8").split()
+
         self.rules = [
             SchemeRule(allowed=["http", "https"]),
             URLExtensionRule(blocked=BLOCKED_EXTENSIONS),
             URLLimitsRule(max_length=2048, max_path_depth=10),
-            BlockedDomainsRule(blocked=["google.com", "iana.org"]),
+            BlockedDomainsRule(blocked=blocked_domains),
         ]
         self.deduplicator = URLDeduplicator()
         self.filters = [

@@ -1,4 +1,5 @@
-from unittest.mock import AsyncMock
+import gzip
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -27,3 +28,32 @@ async def test_upload_measures_the_real_write_and_keeps_the_original_error(metri
     assert metrics.registry.get_sample_value('linksurf_storage_writes_total', {
         **labels, 'outcome': 'error' if fails else 'success',
     }) == 1
+
+
+async def test_upload_compresses_content_and_download_restores_it():
+    storage = S3BlobStorage("bucket", "http://localhost", "access", "secret")
+    storage._client = AsyncMock()
+    content = b"<html>Example crawl content</html>" * 100
+
+    await storage.upload(content, "key", content_type="text/html")
+
+    uploaded = storage._client.put_object.await_args.kwargs
+    assert uploaded["ContentType"] == "text/html"
+    assert len(uploaded["Body"]) < len(content)
+
+    body = MagicMock()
+    body.__aenter__.return_value.read = AsyncMock(return_value=uploaded["Body"])
+    storage._client.get_object.return_value = {"Body": body, "Metadata": uploaded["Metadata"]}
+
+    assert await storage.download("key") == content
+
+
+@pytest.mark.parametrize("content", [b"raw body", gzip.compress(b"<urlset />")])
+async def test_download_keeps_legacy_objects_in_their_original_format(content):
+    storage = S3BlobStorage("bucket", "http://localhost", "access", "secret")
+    storage._client = AsyncMock()
+    body = MagicMock()
+    body.__aenter__.return_value.read = AsyncMock(return_value=content)
+    storage._client.get_object.return_value = {"Body": body}
+
+    assert await storage.download("key") == content

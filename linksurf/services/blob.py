@@ -1,3 +1,6 @@
+import asyncio
+import gzip
+
 from aiobotocore.client import AioBaseClient
 from aiobotocore.session import get_session, AioSession
 from botocore.exceptions import ClientError
@@ -5,6 +8,9 @@ from botocore.exceptions import ClientError
 from linksurf.common.settings import Settings
 from linksurf.observability import observe_write
 from linksurf.services.base import Service
+
+
+COMPRESSION_METADATA_KEY = "linksurf-compression"
 
 
 class BlobStorage(Service):
@@ -74,6 +80,11 @@ class S3BlobStorage(BlobStorage):
             raise RuntimeError("Service not started.")
 
         args = {"Bucket": self.bucket, "Key": key, "Body": blob}
+        compressed = await asyncio.to_thread(gzip.compress, blob, compresslevel=3, mtime=0)
+
+        if len(compressed) < len(blob):
+            args["Body"] = compressed
+            args["Metadata"] = {COMPRESSION_METADATA_KEY: "gzip"}
 
         if content_type:
             args["ContentType"] = content_type
@@ -90,4 +101,8 @@ class S3BlobStorage(BlobStorage):
         async with response["Body"] as stream:
             content = await stream.read()
 
-            return content
+        # Object metadata distinguishes storage compression from a source .gz file.
+        if response.get("Metadata", {}).get(COMPRESSION_METADATA_KEY) == "gzip":
+            return await asyncio.to_thread(gzip.decompress, content)
+
+        return content
