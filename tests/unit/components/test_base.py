@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from linksurf.common.models import ResourceType, URL
+from linksurf.common.models import Content, MimeType, ResourceType, URL
 from linksurf.common.payload import Payload
 from linksurf.common.types import Error
 from linksurf.components.base import Decision, Component, RuleResponse, FilterResponse, PrioritizerResponse, \
@@ -17,6 +17,20 @@ from tests.fakes.executors import FakeRule, FakeDeduplicator, FakeFilter, FakePr
 # TODO: Add tests for the _save_execution function
 
 class TestBaseComponent:
+    async def test_persists_only_link_count_for_messages_from_older_workers(self):
+        component = Component(FakeBroker())
+        component.NAME = "Storage"
+        component.FINAL = True
+        component.database = AsyncMock()
+        component.database.update_crawl.return_value = False
+        content = Content("key", MimeType.HTML, extracted={"links": [{"target": "https://example.com/next"}]})
+        payload = Payload(URL("https://example.com"), crawl_id="crawl", content=content)
+
+        await component.run(payload, AsyncMock(return_value=None))
+
+        fields = component.database.update_crawl.await_args.args[2]
+        assert fields["content"]["extracted"] == {"link_count": 1}
+
     @pytest.mark.parametrize("outcome", [Outcome.REJECTED, Outcome.DUPLICATE, Outcome.ERROR])
     async def test_unadmitted_frontier_attempts_only_count_component_outcomes(self, metrics, listener, outcome):
         component = Component(FakeBroker())

@@ -216,7 +216,7 @@ SITEMAP_MIME_TYPES = (
 class Content:
     key: str
     type: MimeType
-    extracted: dict[str, dict[str, Any] | list[Any]] | None = None
+    extracted: dict[str, dict[str, Any] | list[Any] | int] | None = None
 
 
 class Country(str, Enum):

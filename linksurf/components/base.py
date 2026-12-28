@@ -1,7 +1,7 @@
 import asyncio
 import time
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Awaitable, Callable, NamedTuple
@@ -544,7 +544,19 @@ class Component:
         if payload.response is not None:
             fields["response"] = asdict(payload.response)
         if payload.content is not None:
-            fields["content"] = asdict(payload.content)
+            content = payload.content
+
+            if content.extracted is not None and "links" in content.extracted:
+                # Messages queued by older workers can still contain full link arrays.
+                extracted = {key: value for key, value in content.extracted.items() if key != "links"}
+                links = content.extracted["links"]
+
+                if isinstance(links, list):
+                    extracted["link_count"] = len(links)
+
+                content = replace(content, extracted=extracted)
+
+            fields["content"] = asdict(content)
 
             if payload.content.extracted is not None:
                 fields["resource"] = payload.resource

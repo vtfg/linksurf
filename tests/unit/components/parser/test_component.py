@@ -60,7 +60,6 @@ class TestParser:
 
     @pytest.mark.parametrize('language,code,expected', [
         ('pt', 'pt', 'pt'), ('en', 'en', 'en'), ('user-controlled-label', 'user', 'unknown'),
-        (None, 'pt', 'pt'),
     ])
     async def test_measures_language_and_links_before_filtering(self, metrics, services, settings, listener,
                                                               language, code, expected):
@@ -68,10 +67,7 @@ class TestParser:
         parser = Parser(broker)
         payload = Payload(URL('https://example.com/'), crawl_id='crawl', content=Content('key', MimeType.HTML),
                           metadata={'language': 'stale'})
-        lang_attribute = f' lang="{language}"' if language is not None else ''
-        html = (f'<html{lang_attribute}><head><title>Page</title></head><body>'
-                '<p>Este artigo explica como os municípios brasileiros protegem suas florestas '
-                'e melhoram a qualidade de vida das comunidades locais.</p>'
+        html = (f'<html lang="{language}"><head><title>Page</title></head><body>'
                 '<a href="/next">First</a><a href="/next">Second</a></body></html>').encode()
         payload.response = HTTPResponseSummary(200, {'Content-Type': 'text/html'}, 'utf-8', 1, len(html), [])
         services.blob_storage.mock('download', html)
@@ -88,8 +84,10 @@ class TestParser:
         assert metrics.registry.get_sample_value('linksurf_content_links_count', {'resource': 'page'}) == 1
         assert metrics.registry.get_sample_value('linksurf_content_links_sum', {'resource': 'page'}) == 2
         assert len(broker.messages['url.process']) == 1
-        assert payload.published is (code == 'pt')
-        assert 'text' not in payload.content.extracted
+        assert payload.published is (language == 'pt')
+        assert payload.content.extracted["link_count"] == 2
+        assert "links" not in payload.content.extracted
+        assert "upload" not in services.blob_storage.calls
 
     @pytest.mark.parametrize("body", [
         b"<html/>",

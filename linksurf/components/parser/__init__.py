@@ -98,6 +98,10 @@ class Parser(ConsumerComponent):
             if result.entry.callback:
                 await result.entry.callback(payload, data)
 
+            if isinstance(extractor, LinksExtractor):
+                extracted["link_count"] = len(data)
+                continue
+
             if isinstance(data, Sitemap):
                 resource = ResourceType.SITEMAP
                 data = data.summary
