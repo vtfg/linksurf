@@ -180,7 +180,12 @@ class TestBackQueue:
                 ("example.com", [Payload.from_dict(admitted[-1].pending)]),
             ],
         )
-        services.blob_storage.mock("upload", lambda body, key, **kwargs: blobs.update({key: body}))
+        def upload(body, key, **kwargs):
+            blobs[key] = body
+
+            return len(body)
+
+        services.blob_storage.mock("upload", upload)
         services.blob_storage.mock("download", blobs.get)
         services.fetcher.mock("http", fetch)
 

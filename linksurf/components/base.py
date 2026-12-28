@@ -590,6 +590,12 @@ class Component:
         if status != CrawlStatus.IN_PROGRESS and completed:
             metrics.crawl_completions.labels(status.value, payload.resource.value).inc()
 
+            uploaded_bytes = payload.get_metadata("uploaded_blob_bytes")
+
+            if uploaded_bytes is not None:
+                metrics.crawl_uploaded_objects.labels(status.value).inc()
+                metrics.crawl_uploaded_bytes.labels(status.value).inc(uploaded_bytes)
+
             if payload.crawl_started_at is not None:
                 duration = (execution.finished_at - payload.crawl_started_at).total_seconds()
                 metrics.crawl_duration.labels(status.value).observe(max(0, duration))
