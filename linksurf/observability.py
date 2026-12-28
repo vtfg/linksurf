@@ -97,7 +97,24 @@ class Metrics:
             registry=self.registry,
         )
 
+        self.crawl_uploaded_objects = Counter(
+            "linksurf_crawl_uploaded_objects_total",
+            "Uploaded crawl bodies attributed to a persisted terminal crawl outcome",
+            ("outcome",),
+            registry=self.registry,
+        )
+
+        self.crawl_uploaded_bytes = Counter(
+            "linksurf_crawl_uploaded_bytes_total",
+            "Bytes uploaded after optional compression, attributed to a persisted terminal crawl outcome",
+            ("outcome",),
+            registry=self.registry,
+        )
+
         for outcome in ("skipped", "redirected", "errored", "succeeded"):
+            self.crawl_uploaded_objects.labels(outcome)
+            self.crawl_uploaded_bytes.labels(outcome)
+
             for resource in ResourceType:
                 self.crawl_completions.labels(outcome, resource.value)
 

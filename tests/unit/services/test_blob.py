@@ -35,10 +35,11 @@ async def test_upload_compresses_content_and_download_restores_it():
     storage._client = AsyncMock()
     content = b"<html>Example crawl content</html>" * 100
 
-    await storage.upload(content, "key", content_type="text/html")
+    stored_bytes = await storage.upload(content, "key", content_type="text/html")
 
     uploaded = storage._client.put_object.await_args.kwargs
     assert uploaded["ContentType"] == "text/html"
+    assert stored_bytes == len(uploaded["Body"])
     assert len(uploaded["Body"]) < len(content)
 
     body = MagicMock()

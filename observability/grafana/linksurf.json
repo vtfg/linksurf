@@ -2,7 +2,7 @@
   "uid": "linksurf",
   "title": "Linksurf",
   "schemaVersion": 39,
-  "version": 13,
+  "version": 15,
   "refresh": "1m",
   "time": {
     "from": "now-1h",
@@ -2792,6 +2792,101 @@
             },
             "overrides": []
           }
+        },
+        {
+          "title": "Uploaded objects by crawl outcome",
+          "description": "Successfully uploaded bodies attributed to the terminal crawl outcome recorded during the selected range.",
+          "type": "bargauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 86,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (outcome) (increase(linksurf_crawl_uploaded_objects_total{job=\"linksurf\",environment=~\"$environment\"}[$__range]))",
+              "legendFormat": "{{outcome}}",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#5794F2"
+              },
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "id": 66
+        },
+        {
+          "title": "Uploaded bytes by crawl outcome",
+          "description": "Actual bytes sent after optional gzip, attributed when the crawl reaches a terminal outcome.",
+          "type": "bargauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$metrics"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 86,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "expr": "sum by (outcome) (increase(linksurf_crawl_uploaded_bytes_total{job=\"linksurf\",environment=~\"$environment\"}[$__range]))",
+              "legendFormat": "{{outcome}}",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "decbytes",
+              "min": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "#5794F2"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "id": 67
         }
       ]
     },

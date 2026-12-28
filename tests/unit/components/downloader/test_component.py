@@ -68,7 +68,7 @@ class TestDownloader:
 
         services.database.mock("activate_crawl", True)
         services.fetcher.mock("http", fetch)
-        services.blob_storage.mock("upload", None)
+        services.blob_storage.mock("upload", 3)
 
         with patch.object(LooperComponent, "loop", new_callable=AsyncMock):
             await component.on_start(settings, services)
@@ -82,7 +82,9 @@ class TestDownloader:
 
         assert publish.kwargs["routing_key"] == topic
         assert message.priority == 4
-        assert broker._decode_payloads(message.body)[0].to_dict() == payload.to_dict()
+        delivered = broker._decode_payloads(message.body)[0]
+        assert delivered.to_dict() == payload.to_dict()
+        assert delivered.get_metadata("uploaded_blob_bytes") == 3
         assert metrics.registry.get_sample_value("linksurf_content_size_bytes_sum", labels) == 4
         assert metrics.registry.get_sample_value(
             "linksurf_broker_publish_confirm_duration_seconds_count", {"queue": topic},
@@ -125,7 +127,7 @@ class TestDownloader:
                                 10, [], request)
         services.database.mock("activate_crawl", True)
         services.fetcher.mock("http", response)
-        services.blob_storage.mock("upload", None)
+        services.blob_storage.mock("upload", 4)
 
         with patch.object(LooperComponent, "loop", new_callable=AsyncMock):
             await component.on_start(settings, services)

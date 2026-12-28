@@ -143,10 +143,11 @@ class Downloader(LooperComponent):
         key = f"{payload.url.domain}/{payload.url.hash}/{payload.crawl_id}"
 
         try:
-            await self.blob_storage.upload(response.body, key, content_type=content_type)
+            stored_bytes = await self.blob_storage.upload(response.body, key, content_type=content_type)
         except Exception as e:
             return Error("Blob upload failed.", retriable=True, exception=e)
 
+        payload.add_metadata("uploaded_blob_bytes", stored_bytes)
         payload.content = Content(key=key, type=mime_type)
 
         payload.published = True

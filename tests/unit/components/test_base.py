@@ -58,6 +58,32 @@ class TestBaseComponent:
         assert metrics.registry.get_sample_value("linksurf_crawl_completions_total", {
             "outcome": "skipped", "resource": "sitemap",
         }) == 1
+        assert metrics.registry.get_sample_value("linksurf_crawl_uploaded_objects_total", {"outcome": "skipped"}) == 0
+
+    @pytest.mark.parametrize("outcome", ["succeeded", "skipped", "errored"])
+    async def test_attributes_uploaded_bytes_once_when_crawl_finishes(self, metrics, outcome):
+        component = Component(FakeBroker())
+        component.NAME = "Storage" if outcome == "succeeded" else "Parser"
+        component.FINAL = outcome == "succeeded"
+        component.database = AsyncMock()
+        component.database.update_crawl.side_effect = [False, True, False]
+        payload = Payload(
+            URL("https://example.com"), crawl_id="crawl", metadata={"uploaded_blob_bytes": 73},
+        )
+        delivered = Payload.from_dict(payload.to_dict())
+
+        async def finish(payload):
+            if outcome == "errored":
+                return Error("Cannot parse body")
+
+        await component.run(delivered, finish)
+        assert metrics.registry.get_sample_value("linksurf_crawl_uploaded_objects_total", {"outcome": outcome}) == 0
+
+        await component.run(delivered, finish)
+        await component.run(delivered, finish)
+
+        assert metrics.registry.get_sample_value("linksurf_crawl_uploaded_objects_total", {"outcome": outcome}) == 1
+        assert metrics.registry.get_sample_value("linksurf_crawl_uploaded_bytes_total", {"outcome": outcome}) == 73
 
     async def test_configured_component_and_executor_outcomes_start_at_zero(self, metrics, settings, services):
         component = Component(FakeBroker())

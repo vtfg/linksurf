@@ -16,7 +16,8 @@ COMPRESSION_METADATA_KEY = "linksurf-compression"
 class BlobStorage(Service):
     NAME = "blob_storage"
 
-    async def upload(self, blob: bytes, key: str, content_type: str | None = None) -> None:
+    async def upload(self, blob: bytes, key: str, content_type: str | None = None) -> int:
+        """Upload the body and return the number of bytes actually stored."""
         raise NotImplementedError()
 
     async def download(self, key: str) -> bytes:
@@ -75,7 +76,7 @@ class S3BlobStorage(BlobStorage):
             self._client = None
             self._context = None
 
-    async def upload(self, blob: bytes, key: str, content_type: str | None = None) -> None:
+    async def upload(self, blob: bytes, key: str, content_type: str | None = None) -> int:
         if self._client is None:
             raise RuntimeError("Service not started.")
 
@@ -91,6 +92,8 @@ class S3BlobStorage(BlobStorage):
 
         with observe_write(type(self).__name__, "upload"):
             await self._client.put_object(**args)
+
+        return len(args["Body"])
 
     async def download(self, key: str) -> bytes:
         if self._client is None:
