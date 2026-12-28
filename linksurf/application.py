@@ -24,7 +24,7 @@ from linksurf.components.frontier import Frontier
 from linksurf.components.parser import Parser
 from linksurf.components.storage import Storage
 from linksurf.events.bus import EventBus
-from linksurf.events.listeners import Listener
+from linksurf.events.listeners import Listener, LoggingListener
 from linksurf.extensions.base import Extension
 from linksurf.extensions.metrics import MetricsExtension
 from linksurf.logger import Logger
@@ -113,7 +113,9 @@ class Linksurf:
             self.parser,
             self.storage,
         ]
-        self.listeners: list[Listener] = []
+        self.listeners: list[Listener] = [
+            LoggingListener(),
+        ]
         self.extensions: list[Extension] = [
             # VisualizationExtension(self, self.settings, self.services),
             MetricsExtension(self, self.settings, self.services),
