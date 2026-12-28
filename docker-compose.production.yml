@@ -23,6 +23,9 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
     volumes:
       - rabbitmq:/var/lib/rabbitmq
+    ports:
+      # Remove after the RabbitMQ migration.
+      - "15672:15672"
     healthcheck:
       test: [ "CMD", "rabbitmq-diagnostics", "ping" ]
       interval: 10s
