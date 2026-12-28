@@ -3,11 +3,17 @@ name: linksurf
 services:
   redis:
     image: redis
+    command: [ "redis-server", "--requirepass", "${REDIS_PASSWORD:?}" ]
     restart: always
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
     volumes:
       - redis:/data
+    ports:
+      # Remove after the Redis migration.
+      - "6379:6379"
     healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
+      test: [ "CMD-SHELL", "test \"$$(redis-cli ping)\" = PONG" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -26,6 +32,7 @@ services:
     ports:
       # Remove after the RabbitMQ migration.
       - "15672:15672"
+      - "5672:5672"
     healthcheck:
       test: [ "CMD", "rabbitmq-diagnostics", "ping" ]
       interval: 10s
