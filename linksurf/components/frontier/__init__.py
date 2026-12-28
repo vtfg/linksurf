@@ -61,7 +61,7 @@ class Frontier(ConsumerComponent):
 
         self.database = services.database
 
-        await self.subscribe(self.TOPIC, self.process, concurrency=20)
+        await self.subscribe(self.TOPIC, self.process, concurrency=50)
 
     async def process(self, payload: Payload) -> Error | None:
         metrics.pipeline.labels("discovered").inc()

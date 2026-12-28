@@ -28,7 +28,7 @@ class Parser(ConsumerComponent):
     NAME = "Parser"
     CONCURRENCY = {
         ResourceType.PAGE: 10,
-        ResourceType.SITEMAP: 2,
+        ResourceType.SITEMAP: 1,
     }
 
     blob_storage: BlobStorage
@@ -155,10 +155,10 @@ class Parser(ConsumerComponent):
         await self._publish_urls(payload, sitemap.locations, resource)
 
     async def _publish_urls(
-        self,
-        payload: Payload,
-        locations: Iterable[str],
-        resource: ResourceType,
+            self,
+            payload: Payload,
+            locations: Iterable[str],
+            resource: ResourceType,
     ) -> None:
         urls = deduplicate_urls(locations, exclude=payload.url.address)
 

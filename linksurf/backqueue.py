@@ -22,7 +22,7 @@ from linksurf.utils.hashing import bucketize
 
 DEFAULT_DOMAIN_DELAY = 1.0  # seconds
 LOCK_DURATION_SECONDS = ONE_DAY_IN_SECONDS
-MAX_ACTIVE_DOMAINS = 250  # 5x the Downloader's concurrency to prevent idle workers
+MAX_ACTIVE_DOMAINS = 120  # 5x the Downloader's concurrency to prevent idle workers
 DOMAIN_REFILL_BATCH_SIZE = 16
 MAX_URLS_PER_DOMAIN = 5
 
